@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, ShowWindowAsync};
 
 use myuri_core::catalog::{Catalog, Kind};
 use myuri_core::config::{
-    self, Api, Assistant, ImageProvider, KeyNote, KeyStrategy, ModelRef, Provider, Purpose, Reasoning, Settings,
+    self, Api, Assistant, ContentKind, ImageProvider, KeyNote, KeyStrategy, ModelRef, Provider, Purpose, Reasoning, Settings,
     SpeechApi, SpeechProvider, ThemeChoice,
 };
 use myuri_core::image::{ImageApi, ImageSpec};
@@ -213,9 +213,10 @@ pub struct SettingsView {
     history: Entity<crate::historyview::HistoryView>,
     sync: Entity<crate::syncview::SyncView>,
     tools_page: Entity<crate::toolsview::ToolsView>,
-    /// The open assistant's MCP servers and skills, as they will be saved.
+    /// The open assistant's MCP servers, skills, and accepted content types, as they will be saved.
     tools: Vec<String>,
     skills: Vec<String>,
+    input: Vec<ContentKind>,
     /// What there is to choose from.
     server_names: Vec<String>,
     skill_names: Vec<String>,
@@ -416,6 +417,7 @@ impl SettingsView {
             tools_page,
             tools: Vec::new(),
             skills: Vec::new(),
+            input: Vec::new(),
             server_names: Vec::new(),
             skill_names: Vec::new(),
             catalog: std::sync::Arc::new(models::load(&dir)),
@@ -586,6 +588,7 @@ impl SettingsView {
         let prompt = config::load_prompt(&self.dir, &assistant);
         self.tools = assistant.tools.clone();
         self.skills = assistant.skills.clone();
+        self.input = assistant.input.clone();
         self.load_tool_names();
         self.name.update(cx, |input, cx| input.set_value(assistant.name.clone(), window, cx));
         self.icon.update(cx, |input, cx| input.set_value(assistant.icon.clone(), window, cx));
@@ -735,9 +738,16 @@ impl SettingsView {
             cx.notify();
             return;
         }
+        if assistant.prompt.is_none() && !valid_prompt_name(&name) {
+            self.status = Some((false, "助手名称不能包含 / \\ : * ? \" < > |、..，也不能以点结尾或使用系统保留名".into()));
+            cx.notify();
+            return;
+        }
         let renamed = Assistant { name: name.clone(), ..assistant.clone() };
+        let input: Vec<String> = self.input.iter().map(|kind| kind.as_str().to_string()).collect();
         let changes = [
             ("name", Field::Text(name.clone())),
+            ("input", Field::List(input)),
             ("tools", Field::List(self.tools.clone())),
             ("skills", Field::List(self.skills.clone())),
             ("enabled", Field::Flag(self.enabled)),
@@ -1532,6 +1542,8 @@ impl SettingsView {
         }
         if tab == Tab::History {
             self.history.update(cx, |history, cx| history.refresh(cx));
+        } else {
+            self.history.update(cx, |history, cx| history.close_lightbox(cx));
         }
         if tab == Tab::Tools {
             self.tools_page.update(cx, |tools, cx| tools.refresh(window, cx));
@@ -2020,6 +2032,39 @@ impl SettingsView {
                     }))
             },
         ).collect();
+        let input_chips = {
+            let all_types = choice("input-all", "全部", self.input.is_empty(), palette).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.input.clear();
+                    cx.notify();
+                }),
+            );
+            let kinds = [
+                (ContentKind::Text, "文字"),
+                (ContentKind::Image, "图片"),
+                (ContentKind::Files, "文件"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (kind, label))| {
+                choice(("input-kind", index), label, self.input.contains(&kind), palette).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(pos) = this.input.iter().position(|existing| *existing == kind) {
+                            this.input.remove(pos);
+                        } else {
+                            this.input.push(kind);
+                            this.input.sort_by_key(|k| match k {
+                                ContentKind::Text => 0,
+                                ContentKind::Image => 1,
+                                ContentKind::Files => 2,
+                            });
+                        }
+                        cx.notify();
+                    }),
+                )
+            });
+            div().flex().flex_wrap().gap(px(6.0)).child(all_types).children(kinds)
+        };
         let model_field = self.model_field(false, cx);
         vec![
             heading(assistant.name.clone(), palette)
@@ -2035,6 +2080,7 @@ impl SettingsView {
                 })))
                 .into_any_element(),
             field("名称", boxed(Input::new(&self.name).appearance(false), palette), palette),
+            field("适用内容", input_chips, palette),
             field("模型", model_field, palette),
             field("思考强度", div().flex().flex_wrap().gap(px(6.0)).children(reasoning), palette),
             field("图标", boxed(Input::new(&self.icon).appearance(false), palette), palette),
@@ -2512,15 +2558,19 @@ impl SettingsView {
                 let up = key_button(("key-up", index), "icons/chevron-up.svg", index > 0, palette)
                     .when(index > 0, |button| {
                         button.on_click(cx.listener(move |this, _, _, cx| {
-                            this.key_rows.swap(index, index - 1);
-                            cx.notify();
+                            if index > 0 && index < this.key_rows.len() {
+                                this.key_rows.swap(index, index - 1);
+                                cx.notify();
+                            }
                         }))
                     });
                 let down = key_button(("key-down", index), "icons/chevron-down.svg", index + 1 < count, palette)
                     .when(index + 1 < count, |button| {
                         button.on_click(cx.listener(move |this, _, _, cx| {
-                            this.key_rows.swap(index, index + 1);
-                            cx.notify();
+                            if index + 1 < this.key_rows.len() {
+                                this.key_rows.swap(index, index + 1);
+                                cx.notify();
+                            }
                         }))
                     });
                 div()
@@ -2558,8 +2608,10 @@ impl SettingsView {
                     .child(
                         key_button(("key-remove", index), "icons/x.svg", true, palette).on_click(
                             cx.listener(move |this, _, _, cx| {
-                                this.key_rows.remove(index);
-                                cx.notify();
+                                if index < this.key_rows.len() {
+                                    this.key_rows.remove(index);
+                                    cx.notify();
+                                }
                             }),
                         ),
                     )
@@ -3220,4 +3272,78 @@ pub(crate) fn switch(id: impl Into<ElementId>, on: bool, palette: Palette) -> St
         .bg(if on { palette.accent } else { palette.hairline })
         .when(on, |switch| switch.justify_end())
         .child(div().size(px(16.0)).rounded_full().bg(gpui_kit::rgb(0xFFFFFF)))
+}
+
+/// Whether `name` is valid as the stem of the default prompt file `prompts/{name}.md` on Windows.
+fn valid_prompt_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.contains("..")
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or("");
+    !matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_prompt_name;
+
+    #[test]
+    fn prompt_name_validation_rejects_windows_illegal_names() {
+        for ok in ["翻译", "OCR", "Node.js", "C++ 助手", "v1.2"] {
+            assert!(valid_prompt_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "a/b",
+            "a\\b",
+            "a:b",
+            "a*b",
+            "a?b",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            "..",
+            "a..b",
+            "name.",
+            "name ",
+            "con",
+            "NUL",
+            "COM1",
+            "lpt9.txt",
+            "a\nb",
+        ] {
+            assert!(!valid_prompt_name(bad), "{bad}");
+        }
+    }
 }

@@ -561,7 +561,7 @@ pub struct Recorder {
     headers: Vec<Box<WAVEHDR>>,
     recorded: Arc<Mutex<Vec<u8>>>,
     halt: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<JoinHandle<usize>>,
     /// When it started, for the elapsed read-out.
     pub started: Instant,
 }
@@ -624,20 +624,23 @@ pub fn record() -> Result<Recorder, String> {
             let recorded = recorded.clone();
             let halt = halt.clone();
             std::thread::spawn(move || {
-                while !halt.load(Ordering::Relaxed) {
-                    for ptr in &header_ptrs {
-                        let header = &mut *(*ptr as *mut WAVEHDR);
+                let mut next = 0usize;
+                while !halt.load(Ordering::Acquire) {
+                    let mut drained = false;
+                    while !halt.load(Ordering::Acquire) {
+                        let header = &mut *(header_ptrs[next] as *mut WAVEHDR);
                         if header.dwFlags & WHDR_DONE == 0 {
-                            continue;
+                            break;
                         }
-                        let data = std::slice::from_raw_parts(
-                            header.lpData.0,
-                            (header.dwBytesRecorded as usize).min(BUFFER),
-                        );
-                        recorded
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .extend_from_slice(data);
+                        drained = true;
+                        let len = (header.dwBytesRecorded as usize).min(BUFFER);
+                        if len > 0 {
+                            let data = std::slice::from_raw_parts(header.lpData.0, len);
+                            recorded
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .extend_from_slice(data);
+                        }
                         // Hand the buffer back to the driver.
                         waveInUnprepareHeader(
                             HWAVEIN(device as _),
@@ -648,9 +651,13 @@ pub fn record() -> Result<Recorder, String> {
                         header.dwFlags = 0;
                         waveInPrepareHeader(HWAVEIN(device as _), header, size_of::<WAVEHDR>() as u32);
                         waveInAddBuffer(HWAVEIN(device as _), header, size_of::<WAVEHDR>() as u32);
+                        next = (next + 1) % header_ptrs.len();
                     }
-                    std::thread::sleep(Duration::from_millis(12));
+                    if !drained {
+                        std::thread::sleep(Duration::from_millis(12));
+                    }
                 }
+                next
             })
         };
         Ok(Recorder {
@@ -676,17 +683,44 @@ impl Recorder {
     }
 
     fn finish(&mut self) {
-        self.halt.store(true, Ordering::Relaxed);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.halt.store(true, Ordering::Release);
+        let next = self
+            .worker
+            .take()
+            .and_then(|worker| worker.join().ok())
+            .unwrap_or(0);
         unsafe {
             waveInStop(self.device);
             waveInReset(self.device);
+        }
+        // Drain any completed buffers and the final partially filled tail returned by waveInStop/waveInReset.
+        {
+            let mut recorded = self
+                .recorded
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            collect_done_headers(&self.headers, next, &mut recorded);
+        }
+        unsafe {
             for header in self.headers.iter_mut() {
                 waveInUnprepareHeader(self.device, &mut **header, size_of::<WAVEHDR>() as u32);
             }
             waveInClose(self.device);
+        }
+    }
+}
+
+/// Drain `WHDR_DONE` buffers that have recorded bytes in FIFO ring order starting from `next`.
+fn collect_done_headers(headers: &[Box<WAVEHDR>], next: usize, out: &mut Vec<u8>) {
+    let count = headers.len();
+    for offset in 0..count {
+        let header = &*headers[(next + offset) % count];
+        if header.dwFlags & WHDR_DONE != 0 && header.dwBytesRecorded > 0 {
+            let len = (header.dwBytesRecorded as usize)
+                .min(header.dwBufferLength as usize)
+                .min(BUFFER);
+            let data = unsafe { std::slice::from_raw_parts(header.lpData.0, len) };
+            out.extend_from_slice(data);
         }
     }
 }
@@ -737,5 +771,52 @@ mod tests {
     fn voices_unsupported_needs_no_credentials() {
         let provider = SpeechProvider { api: SpeechApi::Soniox, ..Default::default() };
         assert_eq!(voices_draft(&provider, Some("")), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn collect_done_headers_preserves_partial_tail_in_ring_order() {
+        let mut raw = [
+            vec![10u8, 11, 12, 13],
+            vec![20u8, 21, 22, 23],
+            vec![30u8, 31, 32, 33],
+            vec![40u8, 41, 42, 43],
+        ];
+        let headers = [
+            // Slot 0: newer partially filled tail flushed by waveInReset (only 2 bytes recorded).
+            Box::new(WAVEHDR {
+                lpData: windows::core::PSTR(raw[0].as_mut_ptr()),
+                dwBufferLength: raw[0].len() as u32,
+                dwBytesRecorded: 2,
+                dwFlags: WHDR_DONE,
+                ..Default::default()
+            }),
+            // Slot 1: queued empty buffer returned by waveInReset.
+            Box::new(WAVEHDR {
+                lpData: windows::core::PSTR(raw[1].as_mut_ptr()),
+                dwBufferLength: raw[1].len() as u32,
+                dwBytesRecorded: 0,
+                dwFlags: WHDR_DONE,
+                ..Default::default()
+            }),
+            // Slot 2: not marked WHDR_DONE, must be ignored.
+            Box::new(WAVEHDR {
+                lpData: windows::core::PSTR(raw[2].as_mut_ptr()),
+                dwBufferLength: raw[2].len() as u32,
+                dwBytesRecorded: 4,
+                dwFlags: 0,
+                ..Default::default()
+            }),
+            // Slot 3: older completed buffer (ring cursor starts at next = 3).
+            Box::new(WAVEHDR {
+                lpData: windows::core::PSTR(raw[3].as_mut_ptr()),
+                dwBufferLength: raw[3].len() as u32,
+                dwBytesRecorded: 4,
+                dwFlags: WHDR_DONE,
+                ..Default::default()
+            }),
+        ];
+        let mut out = Vec::new();
+        collect_done_headers(&headers, 3, &mut out);
+        assert_eq!(out, [40, 41, 42, 43, 10, 11]);
     }
 }

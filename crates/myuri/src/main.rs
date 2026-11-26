@@ -13,6 +13,7 @@ mod historyview;
 mod hook;
 mod icon;
 mod images;
+mod imageview;
 mod keys;
 mod mcp;
 mod models;

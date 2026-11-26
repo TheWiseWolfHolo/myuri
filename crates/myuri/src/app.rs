@@ -82,8 +82,19 @@ pub fn run() {
             cx.quit();
             return;
         };
-        let mut running =
-            Running { dir, settings, assistants, reported: BTreeMap::new(), tray, capture, hook, panel, settings_window: None };
+        hook.set_panel(panel.hwnd());
+        let mut running = Running {
+            dir,
+            settings,
+            assistants,
+            reported: BTreeMap::new(),
+            tray,
+            capture,
+            hook,
+            panel,
+            settings_window: None,
+            chat_windows: Vec::new(),
+        };
         for problem in problems {
             running.report(problem);
         }
@@ -125,6 +136,8 @@ struct Running {
     panel: Panel,
     /// The settings window, if it has been opened.
     settings_window: Option<(gpui_kit::AnyWindowHandle, gpui_kit::WeakEntity<crate::settings::SettingsView>)>,
+    /// Open assistant chat windows, tracked for live theme propagation.
+    chat_windows: Vec<(gpui_kit::AnyWindowHandle, gpui_kit::WeakEntity<crate::window::ChatView>)>,
 }
 
 impl Running {
@@ -252,7 +265,10 @@ impl Running {
             resume,
             resume_mode: last_model.filter(|(purpose, _)| *purpose != Purpose::Chat),
         };
-        window::open(opening, cx);
+        self.chat_windows.retain(|(_, view)| view.upgrade().is_some());
+        if let Some(opened) = window::open(opening, cx) {
+            self.chat_windows.push(opened);
+        }
     }
 
     fn shutdown(&self, cx: &mut App) {
@@ -282,6 +298,16 @@ impl Running {
                                 }
                             });
                         }
+                        self.chat_windows.retain(|(handle, view)| {
+                            let Some(view) = view.upgrade() else {
+                                return false;
+                            };
+                            handle
+                                .update(cx, |_, window, cx| {
+                                    view.update(cx, |view, cx| view.sync_theme(theme, window, cx));
+                                })
+                                .is_ok()
+                        });
                     }
                     self.panel.update(cx, |panel, window, cx| {
                         panel.apply_theme(theme, window);

@@ -11,45 +11,56 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 
 /// Same tag as the mouse input injected by the hook thread.
 const INJECT_TAG: usize = 0x4D59_5552;
+/// Brief hold between key-down and key-up so apps processing input across
+/// threads/processes (Chromium, Electron, Qt, Java) reliably observe Ctrl.
+/// Only runs on the capture worker thread, never on the low-level mouse hook.
+const KEY_HOLD: Duration = Duration::from_millis(12);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chord {
     /// The oldest copy shortcut on Windows. Unlike Ctrl+C it never interrupts
     /// a running command in a terminal.
     CtrlInsert,
-    /// Ctrl+Insert and Ctrl+C in one stroke, for programs that only know one.
+    /// Standard Ctrl+C. Only ever sent to programs that are not terminals or
+    /// editors with an embedded terminal pane.
+    CtrlC,
+    /// Two-stage strategy: try Ctrl+Insert first, and only fall back to Ctrl+C
+    /// if the clipboard did not change.
     CtrlInsertThenC,
     /// Copy in terminals that leave Ctrl+C to the shell.
     CtrlShiftC,
 }
 
 pub fn send(chord: Chord) {
-    const DOWN: bool = true;
-    const UP: bool = false;
-    let keys: &[(VIRTUAL_KEY, bool)] = match chord {
-        Chord::CtrlInsert => {
-            &[(VK_CONTROL, DOWN), (VK_INSERT, DOWN), (VK_INSERT, UP), (VK_CONTROL, UP)]
+    match chord {
+        Chord::CtrlInsertThenC => {
+            send_stroke(Chord::CtrlInsert);
+            send_stroke(Chord::CtrlC);
         }
-        Chord::CtrlInsertThenC => &[
-            (VK_CONTROL, DOWN),
-            (VK_INSERT, DOWN),
-            (VK_INSERT, UP),
-            (VK_C, DOWN),
-            (VK_C, UP),
-            (VK_CONTROL, UP),
-        ],
-        Chord::CtrlShiftC => &[
-            (VK_CONTROL, DOWN),
-            (VK_SHIFT, DOWN),
-            (VK_C, DOWN),
-            (VK_C, UP),
-            (VK_SHIFT, UP),
-            (VK_CONTROL, UP),
-        ],
-    };
-    let inputs: Vec<INPUT> = keys.iter().map(|&(key, down)| key_input(key, down)).collect();
+        other => send_stroke(other),
+    }
+}
+
+fn send_stroke(chord: Chord) {
+    let (down, up) = stroke_keys(chord);
+    let downs: Vec<INPUT> = down.iter().map(|&key| key_input(key, true)).collect();
+    let ups: Vec<INPUT> = up.iter().map(|&key| key_input(key, false)).collect();
     unsafe {
-        SendInput(&inputs, size_of::<INPUT>() as i32);
+        SendInput(&downs, size_of::<INPUT>() as i32);
+    }
+    std::thread::sleep(KEY_HOLD);
+    unsafe {
+        SendInput(&ups, size_of::<INPUT>() as i32);
+    }
+}
+
+fn stroke_keys(chord: Chord) -> (&'static [VIRTUAL_KEY], &'static [VIRTUAL_KEY]) {
+    match chord {
+        Chord::CtrlInsert | Chord::CtrlInsertThenC => {
+            (&[VK_CONTROL, VK_INSERT], &[VK_INSERT, VK_CONTROL])
+        }
+        Chord::CtrlC => (&[VK_CONTROL, VK_C], &[VK_C, VK_CONTROL]),
+        Chord::CtrlShiftC => (&[VK_CONTROL, VK_SHIFT, VK_C], &[VK_C, VK_SHIFT, VK_CONTROL]),
     }
 }
 
@@ -89,5 +100,19 @@ pub fn modifiers_released(timeout: Duration) -> bool {
             return false;
         }
         std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chords_release_keys_in_reverse_order() {
+        for chord in [Chord::CtrlInsert, Chord::CtrlC, Chord::CtrlShiftC] {
+            let (down, up) = stroke_keys(chord);
+            let reversed: Vec<_> = down.iter().copied().rev().collect();
+            assert_eq!(up, reversed.as_slice());
+        }
     }
 }

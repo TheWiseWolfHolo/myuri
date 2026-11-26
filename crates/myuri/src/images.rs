@@ -242,7 +242,11 @@ pub fn save(folder: &Path, bytes: &[u8], index: usize) -> Result<PathBuf, String
         let path = folder.join(format!("{stamp}-{index}.{extension}"));
         match std::fs::File::create_new(&path) {
             Ok(mut file) => {
-                file.write_all(bytes).map_err(|error| error.to_string())?;
+                if let Err(error) = file.write_all(bytes) {
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(error.to_string());
+                }
                 return Ok(path);
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,

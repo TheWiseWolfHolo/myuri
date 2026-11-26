@@ -4,11 +4,14 @@
 //! switch their whole accessibility machinery on when a client like this
 //! shows up, so the capture worker never calls in here for them.
 
+use windows::Win32::Foundation::POINT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement,
-    IUIAutomationTextPattern, UIA_TextPatternId,
+    IUIAutomationTextPattern, SupportedTextSelection_None, UIA_TextPatternId,
 };
+
+use myuri_core::gesture::Pos;
 
 /// A hung program must not stall the capture.
 const TIMEOUT_MS: u32 = 250;
@@ -46,15 +49,62 @@ impl Uia {
         }
     }
 
-    pub fn selection(&self) -> Selection {
+    /// Read the selection from the focused control, and when triggered by the
+    /// mouse (`pos`), also check the element under the pointer.
+    ///
+    /// If keyboard focus is sitting in an empty input box while the pointer is
+    /// over a different control that does not expose `TextPattern` (for example
+    /// a custom-drawn chat pane or file view), this reports `Unsupported` so
+    /// the capture worker can still fall back to shell or copy-shortcut capture.
+    pub fn selection(&self, pos: Option<Pos>) -> Selection {
         unsafe {
-            let Ok(mut element) = self.automation.GetFocusedElement() else {
-                return Selection::Unsupported;
-            };
+            let focused_match = self
+                .automation
+                .GetFocusedElement()
+                .ok()
+                .and_then(|element| self.find_selection(&element));
+            if let Some((_, Selection::Text(text))) = focused_match {
+                return Selection::Text(text);
+            }
+            if let Some(pos) = pos
+                && let Ok(pointed) = self.automation.ElementFromPoint(POINT { x: pos.x, y: pos.y })
+            {
+                let pointed_match = self.find_selection(&pointed);
+                return match (&focused_match, pointed_match) {
+                    (_, Some((_, Selection::Text(text)))) => Selection::Text(text),
+                    (Some((_, Selection::Empty)), Some((_, Selection::Empty))) => {
+                        Selection::Empty
+                    }
+                    (Some((focused_el, Selection::Empty)), None) => {
+                        if self.same_or_descendant(&pointed, focused_el) {
+                            Selection::Empty
+                        } else {
+                            Selection::Unsupported
+                        }
+                    }
+                    _ => Selection::Unsupported,
+                };
+            }
+            match focused_match {
+                Some((_, Selection::Empty)) => Selection::Empty,
+                _ => Selection::Unsupported,
+            }
+        }
+    }
+
+    unsafe fn find_selection(
+        &self,
+        start: &IUIAutomationElement,
+    ) -> Option<(IUIAutomationElement, Selection)> {
+        unsafe {
+            let mut element = start.clone();
             let walker = self.automation.ControlViewWalker().ok();
             for _ in 0..=ANCESTORS {
                 if let Some(pattern) = text_pattern(&element) {
-                    return read(&pattern);
+                    let result = read(&pattern);
+                    if !matches!(result, Selection::Unsupported) {
+                        return Some((element, result));
+                    }
                 }
                 let parent = walker.as_ref().and_then(|w| w.GetParentElement(&element).ok());
                 match parent {
@@ -62,7 +112,33 @@ impl Uia {
                     None => break,
                 }
             }
-            Selection::Unsupported
+            None
+        }
+    }
+
+    unsafe fn same_or_descendant(
+        &self,
+        child: &IUIAutomationElement,
+        target: &IUIAutomationElement,
+    ) -> bool {
+        unsafe {
+            let mut current = child.clone();
+            let walker = self.automation.ControlViewWalker().ok();
+            for _ in 0..=ANCESTORS {
+                if self
+                    .automation
+                    .CompareElements(&current, target)
+                    .is_ok_and(|same| same.as_bool())
+                {
+                    return true;
+                }
+                let parent = walker.as_ref().and_then(|w| w.GetParentElement(&current).ok());
+                match parent {
+                    Some(parent) => current = parent,
+                    None => break,
+                }
+            }
+            false
         }
     }
 }
@@ -73,6 +149,9 @@ unsafe fn text_pattern(element: &IUIAutomationElement) -> Option<IUIAutomationTe
 
 unsafe fn read(pattern: &IUIAutomationTextPattern) -> Selection {
     unsafe {
+        if pattern.SupportedTextSelection().ok() == Some(SupportedTextSelection_None) {
+            return Selection::Unsupported;
+        }
         let Ok(ranges) = pattern.GetSelection() else { return Selection::Unsupported };
         let mut text = String::new();
         for index in 0..ranges.Length().unwrap_or(0) {

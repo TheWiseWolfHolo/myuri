@@ -2,6 +2,8 @@
 //! decoding its streamed reply. No networking happens here; the application
 //! sends [`HttpRequest`] and feeds the response bytes to a [`Decoder`].
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use crate::catalog::ModelInfo;
@@ -422,8 +424,11 @@ pub struct Decoder {
     buffer: Vec<u8>,
     data: String,
     finished: bool,
-    /// Tool calls that arrive in pieces, by their position in the reply.
-    calls: Vec<ToolCall>,
+    /// Tool calls that arrive in pieces, keyed by their reported index so
+    /// sparse or huge indices cannot allocate unbounded memory.
+    calls: BTreeMap<usize, ToolCall>,
+    /// Counter for synthetic Gemini call ids.
+    gemini_calls: usize,
     /// What the provider wants back with the next call.
     echo: Vec<Value>,
     /// The Anthropic content block being received, if it is one to keep.
@@ -437,16 +442,19 @@ impl Decoder {
             buffer: Vec::new(),
             data: String::new(),
             finished: false,
-            calls: Vec::new(),
+            calls: BTreeMap::new(),
+            gemini_calls: 0,
             echo: Vec::new(),
             block: None,
         }
     }
 
-    /// Report the calls assembled so far.
+    /// Report the calls assembled so far, in ascending index order.
     fn flush_calls(&mut self, events: &mut Vec<Event>) {
-        for call in self.calls.drain(..).filter(|call| !call.name.is_empty()) {
-            events.push(Event::Call(call));
+        for (_, call) in std::mem::take(&mut self.calls) {
+            if !call.name.is_empty() {
+                events.push(Event::Call(call));
+            }
         }
     }
 
@@ -525,10 +533,7 @@ impl Decoder {
                 }
                 for piece in delta["tool_calls"].as_array().into_iter().flatten() {
                     let index = piece["index"].as_u64().unwrap_or(0) as usize;
-                    if self.calls.len() <= index {
-                        self.calls.resize_with(index + 1, ToolCall::default);
-                    }
-                    let call = &mut self.calls[index];
+                    let call = self.calls.entry(index).or_default();
                     if let Some(id) = text(&piece["id"]) {
                         call.id = id;
                     }
@@ -624,9 +629,9 @@ impl Decoder {
                     }
                     if part["functionCall"].is_object() {
                         // Gemini gives calls no id; number them.
-                        self.calls.push(ToolCall::default());
+                        self.gemini_calls += 1;
                         events.push(Event::Call(ToolCall {
-                            id: format!("call_{}", self.calls.len()),
+                            id: format!("call_{}", self.gemini_calls),
                             name: part["functionCall"]["name"].as_str().unwrap_or_default().to_string(),
                             arguments: part["functionCall"]["args"].to_string(),
                             echo: part["thoughtSignature"].as_str().map(str::to_string),
@@ -1183,5 +1188,40 @@ data: {\"type\":\"content_block_stop\"}\n\ndata: {\"type\":\"message_stop\"}\n\n
         );
         let expected = ToolCall { id: "call_1".into(), name: "f".into(), arguments: "{\"a\":1}".into(), echo: Some("sig".into()) };
         assert_eq!(events, [Event::Call(expected), Event::Done]);
+    }
+
+    #[test]
+    fn sparse_and_huge_tool_call_indices_stay_ordered_without_oom() {
+        let events = calls(
+            Api::ChatCompletions,
+            b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":18446744073709551615,\"id\":\"c_max\",\"function\":{\"name\":\"last\",\"arguments\":\"{\\\"k\\\":\"}}]}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":10,\"id\":\"c_10\",\"function\":{\"name\":\"mid\",\"arguments\":\"{}\"}}]}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"c_2\",\"function\":{\"name\":\"first\",\"arguments\":\"{\\\"n\\\":1}\"}}]}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":18446744073709551615,\"function\":{\"arguments\":\"2}\"}}]}}]}\n\n\
+data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Call(ToolCall { id: "c_2".into(), name: "first".into(), arguments: "{\"n\":1}".into(), echo: None }),
+                Event::Call(ToolCall { id: "c_10".into(), name: "mid".into(), arguments: "{}".into(), echo: None }),
+                Event::Call(ToolCall { id: "c_max".into(), name: "last".into(), arguments: "{\"k\":2}".into(), echo: None }),
+                Event::Done,
+            ]
+        );
+
+        // Multiple Gemini calls still receive sequential call_1, call_2 ids.
+        let events = calls(
+            Api::Gemini,
+            b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"a\",\"args\":{}}},{\"functionCall\":{\"name\":\"b\",\"args\":{}}}]}}]}\n\n",
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Call(ToolCall { id: "call_1".into(), name: "a".into(), arguments: "{}".into(), echo: None }),
+                Event::Call(ToolCall { id: "call_2".into(), name: "b".into(), arguments: "{}".into(), echo: None }),
+                Event::Done,
+            ]
+        );
     }
 }

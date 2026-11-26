@@ -44,9 +44,52 @@ pub fn shell_open(path: &std::path::Path) {
 
 /// Show a file selected in Explorer.
 pub fn shell_select(path: &std::path::Path) {
+    let target = normalize_shell_path(path);
+    if open_folder_and_select(&target) {
+        return;
+    }
+    use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new("explorer.exe")
-        .arg(format!("/select,{}", path.display()))
+        .raw_arg(format!("/select,\"{}\"", target.replace('"', "")))
         .spawn();
+}
+
+fn clean_shell_path(raw: &str) -> String {
+    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(plain) = raw.strip_prefix(r"\\?\") {
+        plain.to_string()
+    } else {
+        raw.to_string()
+    };
+    stripped.replace('/', "\\")
+}
+
+fn normalize_shell_path(path: &std::path::Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    clean_shell_path(&resolved.to_string_lossy())
+}
+
+fn open_folder_and_select(path: &str) -> bool {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+
+    let wide_path = wide(path);
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let pidl = ILCreateFromPathW(PCWSTR(wide_path.as_ptr()));
+        let ok = if pidl.is_null() {
+            false
+        } else {
+            let result = SHOpenFolderAndSelectItems(pidl.cast_const(), None, 0);
+            ILFree(Some(pidl.cast_const()));
+            result.is_ok()
+        };
+        if com.is_ok() {
+            CoUninitialize();
+        }
+        ok
+    }
 }
 
 /// Put the file's picture on the clipboard.
@@ -286,5 +329,26 @@ pub fn message_window(
             None,
         )
         .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_shell_path_strips_verbatim_prefixes_and_preserves_spaces() {
+        assert_eq!(
+            clean_shell_path(r"\\?\C:\Users\Alice Smith\Pictures\Myuri\a b.png"),
+            r"C:\Users\Alice Smith\Pictures\Myuri\a b.png"
+        );
+        assert_eq!(
+            clean_shell_path(r"\\?\UNC\files\shared folder\image 1.png"),
+            r"\\files\shared folder\image 1.png"
+        );
+        assert_eq!(
+            clean_shell_path("C:/My Folder/sub dir/file.wav"),
+            r"C:\My Folder\sub dir\file.wav"
+        );
     }
 }

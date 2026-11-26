@@ -59,6 +59,7 @@ pub struct HookSettings {
 
 enum Command {
     Settings(HookSettings),
+    Panel(isize),
     Quit,
 }
 
@@ -70,6 +71,10 @@ pub struct HookHandle {
 impl HookHandle {
     pub fn apply(&self, settings: HookSettings) {
         self.send(Command::Settings(settings));
+    }
+
+    pub fn set_panel(&self, hwnd: isize) {
+        self.send(Command::Panel(hwnd));
     }
 
     pub fn quit(&self) {
@@ -89,6 +94,9 @@ struct State {
     gesture: Gesture,
     settings: HookSettings,
     paused: Arc<AtomicBool>,
+    /// Native HWND of Myuri's own panel window, so the hotkey toggles it
+    /// without swallowing presses aimed at settings or chat windows.
+    panel_hwnd: isize,
     /// Identifies the current press across the hook, capture and UI threads.
     press: u64,
     /// The focused window when the current press began; capture reads from it.
@@ -161,6 +169,7 @@ fn run(
             gesture: Gesture::new(),
             settings,
             paused,
+            panel_hwnd: 0,
             press: 0,
             target: None,
             processes: Vec::new(),
@@ -198,6 +207,9 @@ fn run(
         while let Ok(command) = rx.try_recv() {
             match command {
                 Command::Quit => break 'thread,
+                Command::Panel(hwnd) => {
+                    with_state(|st| st.panel_hwnd = hwnd);
+                }
                 Command::Settings(new) => {
                     with_state(|st| {
                         if (st.settings.hotkey, &st.settings.hotkey_text)
@@ -289,13 +301,17 @@ impl State {
                 if self.gesture.is_idle() {
                     let Some(target) = self.admit(pos) else { return false };
                     self.press += 1;
-                    self.capture.press(self.press, target.clone());
+                    self.capture.press(self.press, target.clone(), pos);
                     self.target = Some(target);
                     tolerance = (self.settings.tolerance as f32 * win::scale_at(pos)).round() as i32;
                 }
                 self.gesture.down(pos, win::now_ms(), self.settings.hold_ms, tolerance)
             }
             WM_RBUTTONUP => self.gesture.up(pos, win::now_ms()),
+            // Releasing another button (e.g. finishing a left-drag text
+            // selection milliseconds after right-button down) is not a chord;
+            // let it reach the app so the selection settles cleanly.
+            WM_LBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => return false,
             _ => {
                 if self.gesture.is_idle() {
                     return false;
@@ -365,14 +381,14 @@ impl State {
 
     fn on_hotkey(&mut self) {
         let foreground = unsafe { GetForegroundWindow() };
-        if win::window_pid(foreground) == unsafe { GetCurrentProcessId() } {
+        if self.panel_hwnd != 0 && foreground.0 as isize == self.panel_hwnd {
             self.ui.send(UiMsg::Dismiss);
             return;
         }
         self.press += 1;
         let pos = win::cursor_pos();
         self.ui.send(UiMsg::Trigger { press: self.press, pos });
-        self.capture.resolve(self.press, win::describe_window(foreground));
+        self.capture.resolve(self.press, win::describe_window(foreground), None);
     }
 
     fn apply(&mut self, outcome: Outcome, current: Option<(u32, &MSLLHOOKSTRUCT)>) {
@@ -395,7 +411,7 @@ impl State {
             }
             Effect::Trigger { pos, .. } => {
                 self.ui.send(UiMsg::Trigger { press: self.press, pos });
-                self.capture.resolve(self.press, self.target.take());
+                self.capture.resolve(self.press, self.target.take(), Some(pos));
             }
             Effect::Release { .. } => self.ui.send(UiMsg::Released { press: self.press }),
         }

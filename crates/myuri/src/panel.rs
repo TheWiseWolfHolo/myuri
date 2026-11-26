@@ -22,9 +22,9 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetForegroundWindow, HWND_TOPMOST, IsWindow, SW_HIDE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_CLIPCHILDREN, WS_POPUP,
+    GWL_STYLE, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, SW_HIDE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_CLIPCHILDREN, WS_POPUP,
 };
 
 use myuri_core::config::{Assistant, ContentKind, ThemeChoice};
@@ -50,6 +50,7 @@ const GAP: f32 = 10.0;
 
 pub struct Panel {
     window: WindowHandle<PanelView>,
+    hwnd: isize,
 }
 
 impl Panel {
@@ -75,12 +76,21 @@ impl Panel {
             ..Default::default()
         };
         let assistants = assistants.to_vec();
+        let mut hwnd = 0;
         cx.open_window(options, |window, cx| {
-            cx.new(|cx| PanelView::new(theme, assistants, ui, window, cx))
+            cx.new(|cx| {
+                let view = PanelView::new(theme, assistants, ui, window, cx);
+                hwnd = view.hwnd;
+                view
+            })
         })
-        .map(|window| Self { window })
+        .map(|window| Self { window, hwnd })
         .inspect_err(|error| info!("panel: cannot create the window: {error}"))
         .ok()
+    }
+
+    pub fn hwnd(&self) -> isize {
+        self.hwnd
     }
 
     pub fn update(
@@ -131,7 +141,13 @@ fn ranked_rows(entries: &[Entry], kind: Option<ContentKind>, query: &str) -> Vec
         .collect();
     let ranked = matching::rank(fitting.iter().map(|&index| &entries[index].keys), query);
     let mut listed: Vec<_> = ranked.into_iter().map(|position| fitting[position]).collect();
-    listed.sort_by_key(|&index| !entries[index].preferred);
+    let prefer_specific = query.is_empty() && kind.is_some();
+    listed.sort_by_key(|&index| {
+        (
+            !entries[index].preferred,
+            prefer_specific && entries[index].assistant.input.is_empty(),
+        )
+    });
     listed
 }
 
@@ -216,6 +232,8 @@ impl PanelView {
                 }
             }),
             cx.observe_window_appearance(window, |this, window, cx| {
+                let dark = theme::is_dark(this.theme, window.appearance());
+                theme::apply_to_components(dark, cx);
                 this.apply_theme(this.theme, window);
                 cx.notify();
             }),
@@ -374,15 +392,41 @@ impl PanelView {
         let height = ((header + rows * ROW + PADDING * 2.0) * scale).round() as i32;
         unsafe {
             if !at_anchor {
-                let _ = SetWindowPos(
-                    self.hwnd(),
-                    HWND::default(),
-                    0,
-                    0,
-                    width,
-                    height,
-                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
+                let mut rect = RECT::default();
+                let clamped = GetWindowRect(self.hwnd(), &mut rect)
+                    .ok()
+                    .and_then(|()| {
+                        win::work_area_at(self.anchor).map(|area| {
+                            let origin = (rect.left, rect.top);
+                            let next = clamp_in_area(origin, (width, height), area);
+                            (next != origin).then_some(next)
+                        })
+                    })
+                    .flatten();
+                match clamped {
+                    Some((x, y)) => {
+                        let _ = SetWindowPos(
+                            self.hwnd(),
+                            HWND::default(),
+                            x,
+                            y,
+                            width,
+                            height,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                    None => {
+                        let _ = SetWindowPos(
+                            self.hwnd(),
+                            HWND::default(),
+                            0,
+                            0,
+                            width,
+                            height,
+                            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
                 return;
             }
             let gap = (GAP * scale).round() as i32;
@@ -661,6 +705,15 @@ pub fn beside(anchor: Pos, size: (i32, i32), area: RECT, gap: i32) -> (i32, i32)
     (along(anchor.x, size.0, area.left, area.right), along(anchor.y, size.1, area.top, area.bottom))
 }
 
+/// Keep a resized window inside `area` (for example when typing a filter query
+/// adds the header bar while the panel sits against the bottom edge).
+fn clamp_in_area(origin: (i32, i32), size: (i32, i32), area: RECT) -> (i32, i32) {
+    (
+        origin.0.clamp(area.left, (area.right - size.0).max(area.left)),
+        origin.1.clamp(area.top, (area.bottom - size.1).max(area.top)),
+    )
+}
+
 /// The header's two parts: what was captured, and how much of it.
 fn summarize(content: &Content, origin: Origin) -> (String, String) {
     let (lead, detail) = match content {
@@ -723,6 +776,18 @@ match = '.'
         assert_eq!(ranked_rows(&entries, text_kind, "ty"), [0]);
         prioritize(&mut entries, &Captured { content: Some((text(), Origin::Clipboard)) });
         assert_eq!(ranked_rows(&entries, text_kind, ""), [0, 1, 2]);
+        // Image-specific assistants rank above catch-all entries when an image is captured.
+        prioritize(&mut entries, &Captured { content: None });
+        assert_eq!(ranked_rows(&entries, Some(ContentKind::Image), ""), [3, 0, 1, 2]);
+        // Typing a query still lets matching catch-all entries surface normally.
+        assert_eq!(ranked_rows(&entries, Some(ContentKind::Image), "ty"), [0]);
+    }
+
+    #[test]
+    fn resizing_near_the_bottom_edge_keeps_the_panel_inside_the_work_area() {
+        assert_eq!(clamp_in_area((500, 920), (300, 160), AREA), (500, 880));
+        assert_eq!(clamp_in_area((500, 300), (300, 160), AREA), (500, 300));
+        assert_eq!(clamp_in_area((1700, 950), (300, 160), AREA), (1620, 880));
     }
 
     const AREA: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };

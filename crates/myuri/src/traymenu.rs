@@ -4,17 +4,20 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, AppContext, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, div, point, px, size, svg,
+    AnyWindowHandle, App, AppContext, Bounds, Context, Global, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, point, px, size, svg,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    GWL_STYLE, GetForegroundWindow, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    WS_CLIPCHILDREN, WS_POPUP,
 };
 
 use myuri_core::gesture::Pos;
@@ -44,6 +47,11 @@ const ENTRIES: [Entry; 10] = [
     Some((tray::MENU_QUIT, "icons/log-out.svg", "退出")),
 ];
 
+#[derive(Default)]
+struct OpenTrayMenu(Option<AnyWindowHandle>);
+
+impl Global for OpenTrayMenu {}
+
 struct MenuView {
     palette: Palette,
     tray: TrayHandle,
@@ -55,15 +63,20 @@ struct MenuView {
 }
 
 pub fn open(at: Pos, dark: bool, tray: TrayHandle, cx: &mut App) {
+    if let Some(existing) = cx.default_global::<OpenTrayMenu>().0.take() {
+        let _ = existing.update(cx, |_, window, _| window.remove_window());
+    }
     let rows = ENTRIES.iter().flatten().count() as f32;
     let rules = ENTRIES.len() as f32 - rows;
     let height = PADDING * 2.0 + rows * ROW + rules * RULE;
+    let palette = theme::palette(dark);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(0.0), px(0.0)),
             size(px(WIDTH), px(height)),
         ))),
         titlebar: None,
+        focus: false,
         show: false,
         kind: WindowKind::PopUp,
         is_movable: false,
@@ -72,7 +85,8 @@ pub fn open(at: Pos, dark: bool, tray: TrayHandle, cx: &mut App) {
         window_background: WindowBackgroundAppearance::Opaque,
         ..Default::default()
     };
-    let _ = cx.open_window(options, |window, cx| {
+    let Ok(handle) = cx.open_window(options, |window, cx| {
+        style_window(window, palette);
         cx.new(|cx| {
             let subscriptions = vec![
                 cx.observe_window_activation(window, |this: &mut MenuView, window, _| {
@@ -88,34 +102,54 @@ pub fn open(at: Pos, dark: bool, tray: TrayHandle, cx: &mut App) {
                     }
                 }),
             ];
-            place(window, at, height);
             MenuView {
-                palette: theme::palette(dark),
+                palette,
                 paused: tray.is_paused(),
                 autostart: autostart::is_enabled(),
                 tray,
-                activated: false,
+                activated: window.is_window_active(),
                 _subscriptions: subscriptions,
             }
         })
+    }) else {
+        return;
+    };
+    let _ = handle.update(cx, |view, window, _| {
+        view.activated = window.is_window_active();
+        let foreground = place(window, at, height);
+        if foreground || window.is_window_active() {
+            view.activated = true;
+        }
     });
+    cx.default_global::<OpenTrayMenu>().0 = Some(handle.into());
 }
 
-/// Put the menu next to the pointer, inside the work area, and show it.
-fn place(window: &Window, at: Pos, height: f32) {
+fn raw_hwnd(window: &Window) -> Option<HWND> {
     let Ok(RawWindowHandle::Win32(handle)) =
         HasWindowHandle::window_handle(window).map(|handle| handle.as_raw())
     else {
-        return;
+        return None;
     };
-    let hwnd = HWND(handle.hwnd.get() as _);
-    let scale = win::scale_at(at);
-    let extent = ((WIDTH * scale).round() as i32, (height * scale).round() as i32);
-    let (x, y) = match win::work_area_at(at) {
-        Some(area) => panel::beside(at, extent, area, (4.0 * scale).round() as i32),
-        None => (at.x - extent.0, at.y - extent.1),
-    };
+    Some(HWND(handle.hwnd.get() as _))
+}
+
+/// Strip the frame style and match the DWM border color to the palette, just like `panel.rs`.
+fn style_window(window: &Window, palette: Palette) {
+    let Some(hwnd) = raw_hwnd(window) else { return };
+    let line = palette.hairline;
+    let channel = |value: f32| (value * 255.0).round() as u32;
+    let color = COLORREF(channel(line.r) | channel(line.g) << 8 | channel(line.b) << 16);
     unsafe {
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_POPUP | WS_CLIPCHILDREN).0 as isize);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
         let corners = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -123,9 +157,42 @@ fn place(window: &Window, at: Pos, height: f32) {
             (&raw const corners).cast(),
             size_of_val(&corners) as u32,
         );
-        let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, extent.0, extent.1, SWP_SHOWWINDOW);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&raw const color).cast(),
+            size_of::<COLORREF>() as u32,
+        );
+    }
+}
+
+/// Put the menu next to the pointer, inside the work area, show it, and take foreground focus.
+/// Returns whether the menu owns the Win32 foreground window afterward.
+fn place(window: &Window, at: Pos, height: f32) -> bool {
+    let Some(hwnd) = raw_hwnd(window) else { return false };
+    let scale = win::scale_at(at);
+    let extent = ((WIDTH * scale).round() as i32, (height * scale).round() as i32);
+    let (x, y) = match win::work_area_at(at) {
+        Some(area) => panel::beside(at, extent, area, (4.0 * scale).round() as i32),
+        None => (at.x - extent.0, at.y - extent.1),
+    };
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            x,
+            y,
+            extent.0,
+            extent.1,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        // Windows only lets a background process take the foreground right after
+        // producing input, so emit a zero-pixel mouse nudge just like `panel.rs`.
+        let nudge = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+        SendInput(&[nudge], size_of::<INPUT>() as i32);
         // Without the keyboard the menu would not notice a click elsewhere.
         let _ = SetForegroundWindow(hwnd);
+        GetForegroundWindow() == hwnd
     }
 }
 

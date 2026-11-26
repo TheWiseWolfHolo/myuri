@@ -9,10 +9,10 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     Animation, AnimationExt, AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Context, Div,
-    ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Rgba,
-    ScrollEvent, ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div, img, px,
-    relative, rgb, size, svg,
+    ElementId, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton, ObjectFit,
+    ParentElement, Render, Rgba, ScrollEvent, ScrollHandle, Stateful, StatefulInteractiveElement,
+    Styled, StyledImage, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds,
+    WindowControlArea, WindowOptions, div, img, px, relative, rgb, size, svg,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -24,13 +24,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use myuri_core::catalog::{self, Catalog};
 use myuri_core::config::{
     self, Assistant, ImageProvider, ModelRef, Provider, Purpose, Reasoning, SpeechApi,
-    SpeechProvider, SpeechSettings,
+    SpeechProvider, SpeechSettings, ThemeChoice,
 };
 use myuri_core::edit::{self, Field};
 use myuri_core::image::{self, ImageRequest, ImageSpec, ReferenceImage};
 use myuri_core::speech::Voice;
 
 use crate::images::{self, ImageOptions};
+use crate::imageview::{self, KeyOutcome, Lightbox, LightboxAction, LightboxItem, MediaImage};
 use crate::secrets;
 use crate::speech;
 use myuri_core::gesture::Pos;
@@ -171,7 +172,7 @@ impl ImageParameter {
 
 struct Attachment {
     image: ReferenceImage,
-    thumb: Option<Arc<gpui_kit::Image>>,
+    media: Option<MediaImage>,
 }
 
 struct AudioCard {
@@ -194,7 +195,14 @@ enum Reading {
 /// A generated picture saved to disk, with its preview.
 struct Shot {
     path: PathBuf,
-    thumb: Option<Arc<gpui_kit::Image>>,
+    media: Option<MediaImage>,
+}
+
+/// Identifies one image inside the conversation for lightbox gallery indexing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GallerySlot {
+    User(usize, usize),
+    Shot(usize, usize),
 }
 
 /// Where a tool call stands.
@@ -237,8 +245,8 @@ struct Message {
     role: Role,
     text: String,
     pictures: Vec<Picture>,
-    /// The picture as shown in the conversation.
-    thumb: Option<Arc<gpui_kit::Image>>,
+    /// Decoded media headers parallel to `pictures` (1:1).
+    thumbs: Vec<Option<MediaImage>>,
     /// Pictures the assistant generated.
     shots: Vec<Shot>,
     audio: Option<AudioCard>,
@@ -287,7 +295,9 @@ pub struct ChatView {
     /// The sheet a mouse press just closed, so the same click on its button
     /// does not open it again.
     dismissed: Sheet,
+    theme: ThemeChoice,
     palette: Palette,
+    lightbox: Option<Lightbox>,
     messages: Vec<Message>,
     input: Entity<TextareaState>,
     editing: Option<usize>,
@@ -348,7 +358,7 @@ pub struct ChatView {
     rounds: usize,
 }
 
-pub fn open(opening: Opening, cx: &mut App) {
+pub fn open(opening: Opening, cx: &mut App) -> Option<(AnyWindowHandle, WeakEntity<ChatView>)> {
     let prefs = &opening.assistant.window;
     let name = opening.assistant.name.clone();
     let options = WindowOptions {
@@ -367,10 +377,14 @@ pub fn open(opening: Opening, cx: &mut App) {
         show: false,
         ..Default::default()
     };
-    if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
+    match gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| ChatView::new(opening, window, cx))
     }) {
-        info!("window: cannot open \"{name}\": {error}");
+        Ok((handle, view)) => Some((handle, view.downgrade())),
+        Err(error) => {
+            info!("window: cannot open \"{name}\": {error}");
+            None
+        }
     }
 }
 
@@ -391,6 +405,13 @@ impl ChatView {
                 .placeholder("编辑消息内容")
         });
         let catalog = opening.catalog;
+        let initial_theme = config::load_settings(&crate::config_dir())
+            .map(|settings| settings.panel.theme)
+            .unwrap_or(if opening.dark {
+                ThemeChoice::Dark
+            } else {
+                ThemeChoice::Light
+            });
         let palette = theme::palette(opening.dark);
         let default_chat = opening.default_chat;
         let default_image = opening.default_image.filter(|reference| {
@@ -430,26 +451,70 @@ impl ChatView {
         let view = cx.weak_entity();
         let subscriptions = vec![
             cx.intercept_keystrokes(move |event, window, cx| {
-                let keystroke = &event.keystroke;
-                if Window::window_handle(window) != handle
-                    || !keystroke.modifiers.control
-                    || keystroke.modifiers.number_of_modifiers() != 1
-                {
+                if Window::window_handle(window) != handle {
                     return;
                 }
                 let Some(view) = view.upgrade() else { return };
+                let keystroke = &event.keystroke;
+                let ctrl = keystroke.modifiers.control
+                    && keystroke.modifiers.number_of_modifiers() == 1;
+                let plain = !keystroke.modifiers.modified();
+                if view.read(cx).lightbox.is_some() {
+                    if !plain && !ctrl {
+                        return;
+                    }
+                    let vp = window.viewport_size();
+                    let stage = Lightbox::stage_size((f32::from(vp.width), f32::from(vp.height)));
+                    view.update(cx, |this, cx| {
+                        let Some(lb) = this.lightbox.as_mut() else {
+                            return;
+                        };
+                        match lb.handle_key(keystroke.key.as_str(), ctrl, stage) {
+                            KeyOutcome::Close => {
+                                this.close_lightbox(window, cx);
+                                cx.stop_propagation();
+                            }
+                            KeyOutcome::Copy => {
+                                this.lightbox_copy(cx);
+                                cx.stop_propagation();
+                            }
+                            KeyOutcome::Handled => {
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                            KeyOutcome::Ignored => {
+                                // Keep stray typing and chat shortcuts from leaking behind the lightbox.
+                                if plain || (ctrl && matches!(keystroke.key.as_str(), "v" | "m" | "enter")) {
+                                    cx.stop_propagation();
+                                }
+                            }
+                        }
+                    });
+                    return;
+                }
+                if !ctrl {
+                    return;
+                }
                 match keystroke.key.as_str() {
                     "v" => {
                         view.update(cx, |this, cx| {
                             if this.sheet != Sheet::None
                                 || this.editing.is_some()
-                                || !this.image_spec().is_some_and(|spec| spec.supports_edit)
+                                || !this.can_attach()
                             {
                                 return;
                             }
                             if let Some(image) =
                                 crate::clipboard::read_image(HWND(this.hwnd as *mut _))
-                                    .and_then(|image| ReferenceImage::from_bytes(image.bytes))
+                                    .and_then(|image| {
+                                        let bytes = match image.format {
+                                            ImageFormat::Png => image.bytes,
+                                            ImageFormat::Dib => {
+                                                imageview::dib_to_bmp(&image.bytes)?
+                                            }
+                                        };
+                                        ReferenceImage::from_bytes(bytes)
+                                    })
                             {
                                 this.attach(image);
                                 cx.stop_propagation();
@@ -525,6 +590,10 @@ impl ChatView {
                     window.remove_window();
                 }
             }),
+            cx.observe_window_appearance(window, |this, window, cx| {
+                let theme = this.theme;
+                this.sync_theme(theme, window, cx);
+            }),
             cx.observe_keystrokes(|this, event, window, cx| {
                 let keystroke = &event.keystroke;
                 if keystroke.modifiers.modified() || Window::window_handle(window) != this.handle {
@@ -533,7 +602,11 @@ impl ChatView {
                 if keystroke.key.as_str() != "escape" {
                     return;
                 }
-                if this.editing.is_some() {
+                if this.lightbox.is_some() {
+                    this.close_lightbox(window, cx);
+                } else if this.recorder.is_some() {
+                    this.cancel_recording(cx);
+                } else if this.editing.is_some() {
                     this.cancel_edit(window, cx);
                 } else if this.sheet != Sheet::None {
                     this.close_sheet(window, cx);
@@ -569,7 +642,9 @@ impl ChatView {
             picker,
             sheet: Sheet::None,
             dismissed: Sheet::None,
+            theme: initial_theme,
             palette,
+            lightbox: None,
             messages: Vec::new(),
             input,
             editing: None,
@@ -627,10 +702,14 @@ impl ChatView {
         if let Some(content) = opening.content {
             let kind = content.kind();
             if let Content::Image(image) = &content {
-                view.captured_reference = ReferenceImage::from_bytes(image.bytes.clone());
+                let bytes = match image.format {
+                    ImageFormat::Png => Some(image.bytes.clone()),
+                    ImageFormat::Dib => imageview::dib_to_bmp(&image.bytes),
+                };
+                view.captured_reference = bytes.and_then(ReferenceImage::from_bytes);
             }
-            let (turn, thumb) = first_turn(content);
-            view.push(turn, thumb, cx);
+            let (turn, thumbs) = first_turn(content);
+            view.push(turn, thumbs, cx);
             if view.assistant.sends(Some(kind)) {
                 view.request(cx);
             }
@@ -694,14 +773,33 @@ impl ChatView {
         }
     }
 
-    fn push(&mut self, turn: Turn, thumb: Option<Arc<gpui_kit::Image>>, cx: &mut Context<Self>) {
+    /// Synchronize this open chat window with a new theme choice or OS appearance change.
+    pub fn sync_theme(
+        &mut self,
+        theme: ThemeChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.theme = theme;
+        let dark = theme::is_dark(theme, window.appearance());
+        theme::apply_to_components(dark, cx);
+        let palette = theme::palette(dark);
+        self.palette = palette;
+        self.picker.update(cx, |picker, cx| {
+            picker.set_palette(palette);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn push(&mut self, turn: Turn, thumbs: Vec<Option<MediaImage>>, cx: &mut Context<Self>) {
         let view = (turn.role == Role::Assistant)
             .then(|| cx.new(|cx| TextViewState::markdown(&turn.text, cx)));
         self.messages.push(Message {
             role: turn.role,
             text: turn.text,
             pictures: turn.pictures,
-            thumb,
+            thumbs,
             shots: Vec::new(),
             audio: None,
             view,
@@ -716,7 +814,6 @@ impl ChatView {
 
     /// Put a saved conversation back on screen, to be continued.
     fn restore(&mut self, conversation: Conversation, cx: &mut Context<Self>) {
-        use base64::Engine;
         self.conversation = conversation.id;
         self.created = conversation.created;
         for entry in conversation.messages {
@@ -730,12 +827,10 @@ impl ChatView {
                 .into_iter()
                 .map(|(mime, base64)| Picture { mime, base64 })
                 .collect();
-            let thumb = pictures.first().and_then(|picture| {
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(&picture.base64)
-                    .ok()?;
-                gpui_image(&bytes)
-            });
+            let thumbs: Vec<Option<MediaImage>> = pictures
+                .iter()
+                .map(|picture| MediaImage::from_base64(&picture.mime, &picture.base64))
+                .collect();
             let turn = match role {
                 Role::User => Turn {
                     pictures,
@@ -743,7 +838,7 @@ impl ChatView {
                 },
                 Role::Assistant => Turn::assistant(entry.text),
             };
-            self.push(turn, thumb, cx);
+            self.push(turn, thumbs, cx);
             if let Some(message) = self.messages.last_mut() {
                 message.calls = entry
                     .calls
@@ -770,9 +865,7 @@ impl ChatView {
                     .into_iter()
                     .map(PathBuf::from)
                     .map(|path| Shot {
-                        thumb: std::fs::read(&path)
-                            .ok()
-                            .and_then(|bytes| gpui_image(&bytes)),
+                        media: MediaImage::from_file(path.clone()),
                         path,
                     })
                     .collect();
@@ -858,6 +951,21 @@ impl ChatView {
         // Enter itself lands in the box as a line break; clear that too.
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
+        let (extra_pictures, extra_thumbs): (Vec<Picture>, Vec<Option<MediaImage>>) =
+            if matches!(self.mode, Mode::Chat) {
+                self.attachments
+                    .drain(..)
+                    .map(|attachment| {
+                        let picture = Picture {
+                            mime: attachment.image.mime,
+                            base64: win::base64(&attachment.image.bytes),
+                        };
+                        (picture, attachment.media)
+                    })
+                    .unzip()
+            } else {
+                (Vec::new(), Vec::new())
+            };
         // Content that was waiting for a question goes out with it.
         match self
             .messages
@@ -869,9 +977,18 @@ impl ChatView {
                     waiting.text.push_str("\n\n");
                 }
                 waiting.text.push_str(&text);
+                waiting.pictures.extend(extra_pictures);
+                waiting.thumbs.extend(extra_thumbs);
             }
-            None if text.is_empty() => return,
-            None => self.push(Turn::user(text), None, cx),
+            None if text.is_empty() && extra_pictures.is_empty() => return,
+            None => self.push(
+                Turn {
+                    pictures: extra_pictures,
+                    ..Turn::user(text)
+                },
+                extra_thumbs,
+                cx,
+            ),
         }
         self.rounds = 0;
         self.request(cx);
@@ -920,6 +1037,12 @@ impl ChatView {
     fn image_spec(&self) -> Option<ImageSpec> {
         let (provider, model) = self.image_route()?;
         Some(ImageSpec::for_model(provider.api, model))
+    }
+
+    /// Whether the composer accepts pasted/attached images in the current mode.
+    fn can_attach(&self) -> bool {
+        matches!(self.mode, Mode::Chat)
+            || self.image_spec().is_some_and(|spec| spec.supports_edit)
     }
 
     fn choose_model(
@@ -1002,10 +1125,8 @@ impl ChatView {
             {
                 self.attachments.remove(0);
             }
-            self.attachments.push(Attachment {
-                thumb: gpui_image(&image.bytes),
-                image,
-            });
+            let media = MediaImage::from_bytes(image.bytes.clone());
+            self.attachments.push(Attachment { image, media });
         }
     }
 
@@ -1019,25 +1140,38 @@ impl ChatView {
                 ReferenceImage::from_bytes(bytes).ok_or_else(|| "参考图格式无法识别".into())
             });
         match image {
-            Ok(image) => {
-                if !self.image_spec().is_some_and(|spec| spec.supports_edit) {
-                    if let Some(reference) = self.last_image_model.clone() {
-                        self.choose_model(Purpose::Images, &reference, window, cx);
-                    } else {
-                        self.pending_reference = Some(image);
-                        self.sheet = Sheet::Models;
-                        self.picker.update(cx, |picker, cx| {
-                            picker.set_purpose(Purpose::Images, window, cx)
-                        });
-                        return cx.notify();
-                    }
-                }
-                self.attachments.clear();
-                self.attach(image);
-                self.input.update(cx, |input, cx| input.focus(window, cx));
+            Ok(image) => self.edit_reference(image, window, cx),
+            Err(reason) => {
+                self.error = Some(reason);
+                cx.notify();
             }
-            Err(reason) => self.error = Some(reason),
         }
+    }
+
+    fn edit_reference(
+        &mut self,
+        image: ReferenceImage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy() {
+            return;
+        }
+        if !self.image_spec().is_some_and(|spec| spec.supports_edit) {
+            if let Some(reference) = self.last_image_model.clone() {
+                self.choose_model(Purpose::Images, &reference, window, cx);
+            } else {
+                self.pending_reference = Some(image);
+                self.sheet = Sheet::Models;
+                self.picker.update(cx, |picker, cx| {
+                    picker.set_purpose(Purpose::Images, window, cx)
+                });
+                return cx.notify();
+            }
+        }
+        self.attachments.clear();
+        self.attach(image);
+        self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
@@ -1066,7 +1200,7 @@ impl ChatView {
         }
         // The reply fills in as it streams.
         if !self.messages.last().is_some_and(Message::blank) {
-            self.push(Turn::assistant(""), None, cx);
+            self.push(Turn::assistant(""), Vec::new(), cx);
         }
         self.generation += 1;
         let generation = self.generation;
@@ -1156,6 +1290,10 @@ impl ChatView {
                     ..Turn::user("")
                 });
             }
+        }
+        if turns.is_empty() {
+            self.drop_empty_reply();
+            return cx.notify();
         }
         let (tx, rx) = async_channel::unbounded();
         let Ok(route) = &self.route else { return };
@@ -1287,7 +1425,7 @@ impl ChatView {
             Vec::new()
         };
         let (provider, model) = (provider.clone(), model.to_string());
-        self.push(Turn::assistant(""), None, cx);
+        self.push(Turn::assistant(""), Vec::new(), cx);
         self.generation += 1;
         let generation = self.generation;
         let abort = Abort::new();
@@ -1342,8 +1480,8 @@ impl ChatView {
                 for (index, bytes) in pictures.iter().enumerate() {
                     match images::save(&folder, bytes, index) {
                         Ok(path) => shots.push(Shot {
+                            media: MediaImage::from_saved_bytes(bytes.clone(), path.clone()),
                             path,
-                            thumb: gpui_image(bytes),
                         }),
                         Err(reason) => self.error = Some(reason),
                     }
@@ -1377,7 +1515,7 @@ impl ChatView {
         };
         let (provider, model) = (provider.clone(), model.to_string());
         let (options, voice) = (self.tts_options.clone(), self.voice_label());
-        self.push(Turn::assistant(""), None, cx);
+        self.push(Turn::assistant(""), Vec::new(), cx);
         self.generation += 1;
         let generation = self.generation;
         let abort = Abort::new();
@@ -1707,16 +1845,25 @@ impl ChatView {
     }
 
     fn clear_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.remember();
+        self.lightbox = None;
         if self.busy() {
             self.stop(cx);
+        } else {
+            self.remember();
         }
         self.stop_playing();
+        if let Some(recorder) = self.recorder.take() {
+            let _ = recorder.stop();
+        }
+        self.transcribing = false;
+        self.dictated = None;
         self.messages.clear();
         self.editing = None;
         self.error = None;
         self.attachments.clear();
+        self.captured_reference = None;
         self.pending_reference = None;
+        self.trusted.clear();
         self.rounds = 0;
         self.conversation = history::new_id(
             std::time::SystemTime::now()
@@ -1727,6 +1874,151 @@ impl ChatView {
         self.created = crate::historyview::now();
         self.input.update(cx, |input, cx| input.focus(window, cx));
         self.show_notice("已清空上下文", cx);
+    }
+
+    fn open_lightbox_at(&mut self, target: GallerySlot, cx: &mut Context<Self>) {
+        let can_edit = self.image_providers.iter().any(|provider| provider.enabled);
+        let mut items = Vec::new();
+        let mut selected = 0;
+        for (msg_idx, message) in self.messages.iter().enumerate() {
+            for (pic_idx, media) in message.thumbs.iter().enumerate() {
+                if let Some(media) = media {
+                    if target == GallerySlot::User(msg_idx, pic_idx) {
+                        selected = items.len();
+                    }
+                    items.push(LightboxItem {
+                        media: media.clone(),
+                        editable: can_edit,
+                    });
+                }
+            }
+            for (shot_idx, shot) in message.shots.iter().enumerate() {
+                if let Some(media) = &shot.media {
+                    if target == GallerySlot::Shot(msg_idx, shot_idx) {
+                        selected = items.len();
+                    }
+                    items.push(LightboxItem {
+                        media: media.clone(),
+                        editable: can_edit,
+                    });
+                }
+            }
+        }
+        self.sheet = Sheet::None;
+        self.lightbox = Lightbox::open(items, selected);
+        cx.notify();
+    }
+
+    fn open_attachment_lightbox(&mut self, target: usize, cx: &mut Context<Self>) {
+        let mut items = Vec::new();
+        let mut selected = 0;
+        for (idx, attachment) in self.attachments.iter().enumerate() {
+            if let Some(media) = &attachment.media {
+                if idx == target {
+                    selected = items.len();
+                }
+                items.push(LightboxItem {
+                    media: media.clone(),
+                    editable: false,
+                });
+            }
+        }
+        self.sheet = Sheet::None;
+        self.lightbox = Lightbox::open(items, selected);
+        cx.notify();
+    }
+
+    fn close_lightbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.lightbox = None;
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    fn lightbox_copy(&mut self, cx: &mut Context<Self>) {
+        let Some(lb) = self.lightbox.as_mut() else {
+            return;
+        };
+        let Some(item) = lb.current() else { return };
+        if !crate::clipboard::write_image(HWND(self.hwnd as _), item.media.bytes()) {
+            return;
+        }
+        lb.copied = true;
+        lb.copied_generation = lb.copied_generation.wrapping_add(1);
+        let generation = lb.copied_generation;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1400))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(lb) = this.lightbox.as_mut()
+                    && lb.copied_generation == generation
+                {
+                    lb.copied = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn lightbox_save(&mut self, cx: &mut Context<Self>) {
+        let Some(lb) = self.lightbox.as_mut() else {
+            return;
+        };
+        let Some(item) = lb.items.get_mut(lb.index) else {
+            return;
+        };
+        let label = match images::save(&images::folder(), item.media.bytes(), 0) {
+            Ok(path) => {
+                item.media.path = Some(path);
+                "已保存到图片文件夹".to_string()
+            }
+            Err(reason) => format!("保存失败：{reason}"),
+        };
+        lb.status = Some(label);
+        lb.status_generation = lb.status_generation.wrapping_add(1);
+        let generation = lb.status_generation;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(2200))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(lb) = this.lightbox.as_mut()
+                    && lb.status_generation == generation
+                {
+                    lb.status = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn handle_lightbox_action(
+        &mut self,
+        action: LightboxAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            LightboxAction::Close => self.close_lightbox(window, cx),
+            LightboxAction::Copy => self.lightbox_copy(cx),
+            LightboxAction::Save => self.lightbox_save(cx),
+            LightboxAction::Reveal(path) => win::shell_select(&path),
+            LightboxAction::OpenExternal(path) => win::shell_open(&path),
+            LightboxAction::EditReference(bytes) => {
+                self.lightbox = None;
+                match ReferenceImage::from_bytes(bytes) {
+                    Some(image) => self.edit_reference(image, window, cx),
+                    None => {
+                        self.error = Some("参考图格式无法识别".into());
+                        cx.notify();
+                    }
+                }
+            }
+        }
     }
 
     fn show_notice(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
@@ -2105,7 +2397,15 @@ impl ChatView {
         let Some(message) = self.messages.get(index) else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(message.text.clone()));
+        if !message.text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(message.text.clone()));
+        } else if let Some(media) = message.thumbs.iter().flatten().next() {
+            if !crate::clipboard::write_image(HWND(self.hwnd as _), media.bytes()) {
+                return;
+            }
+        } else {
+            return;
+        }
         self.copied = Some(index);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -2312,6 +2612,13 @@ impl ChatView {
         })
         .detach();
         cx.notify();
+    }
+
+    fn cancel_recording(&mut self, cx: &mut Context<Self>) {
+        if let Some(recorder) = self.recorder.take() {
+            let _ = recorder.stop();
+            cx.notify();
+        }
     }
 
     /// The microphone: click to record, click again to send it to the ears.
@@ -2524,6 +2831,7 @@ impl ChatView {
         &self,
         index: usize,
         message: &Message,
+        viewport_w: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         if self.editing == Some(index) {
@@ -2531,55 +2839,98 @@ impl ChatView {
         }
         let palette = self.palette;
         let long = message.text.chars().count() > 260 || message.text.lines().count() > 6;
-        let bubble = div()
-            .id(("user", index))
-            .max_w(relative(0.86))
-            .px(px(13.0))
-            .py(px(9.0))
-            .rounded(px(14.0))
-            .bg(palette.selected)
-            .text_size(px(13.5))
-            .line_height(relative(1.55))
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .when(long, |bubble| {
-                bubble
-                    .cursor_pointer()
+        let pic_count = message.pictures.len().max(message.thumbs.len());
+        let media_block = (pic_count > 0).then(|| {
+            let multi = pic_count > 1;
+            let (max_w, max_h) = if multi {
+                (((viewport_w - 40.0) * 0.42).clamp(110.0, 176.0), 160.0)
+            } else {
+                (((viewport_w - 40.0) * 0.76).clamp(180.0, 320.0), 260.0)
+            };
+            let cards = (0..pic_count).map(|pic_idx| {
+                match message.thumbs.get(pic_idx).and_then(|thumb| thumb.as_ref()) {
+                    Some(media) => imageview::image_card(
+                        ("user-img", index * 131 + pic_idx),
+                        format!("user-img-{index}-{pic_idx}"),
+                        media,
+                        max_w,
+                        max_h,
+                        12.0,
+                        palette,
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(message) = this.messages.get_mut(index) {
-                            message.expanded = !message.expanded;
-                            cx.notify();
-                        }
+                        cx.stop_propagation();
+                        this.open_lightbox_at(GallerySlot::User(index, pic_idx), cx);
                     }))
-            })
-            .children(message.thumb.clone().map(|picture| {
-                img(picture)
-                    .max_w(px(240.0))
-                    .max_h(px(180.0))
-                    .rounded(px(8.0))
-            }))
-            .when(
-                !message.pictures.is_empty() && message.thumb.is_none(),
-                |b| b.child("图片"),
-            )
-            .when(!message.text.is_empty(), |bubble| {
-                bubble.child(
+                    .into_any_element(),
+                    None => div()
+                        .px(px(11.0))
+                        .py(px(7.0))
+                        .rounded(px(10.0))
+                        .border_1()
+                        .border_color(palette.hairline)
+                        .bg(palette.raised)
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(palette.muted)
+                        .child(
+                            svg()
+                                .path("icons/image.svg")
+                                .size(px(14.0))
+                                .text_color(palette.faint),
+                        )
+                        .child("图片")
+                        .into_any_element(),
+                }
+            });
+            div()
+                .max_w(relative(0.86))
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .items_end()
+                .gap(px(6.0))
+                .children(cards)
+        });
+        let text_bubble = (!message.text.is_empty()).then(|| {
+            div()
+                .id(("user", index))
+                .max_w(relative(0.86))
+                .px(px(13.0))
+                .py(px(9.0))
+                .rounded(px(14.0))
+                .bg(palette.selected)
+                .text_size(px(13.5))
+                .line_height(relative(1.55))
+                .when(long, |bubble| {
+                    bubble
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(message) = this.messages.get_mut(index) {
+                                message.expanded = !message.expanded;
+                                cx.notify();
+                            }
+                        }))
+                })
+                .child(
                     div()
                         .when(long && !message.expanded, |text| {
                             text.text_ellipsis().line_clamp(6)
                         })
                         .child(message.text.clone()),
                 )
-            });
+        });
         let copied = self.copied == Some(index);
         let idle = !self.busy();
-        let actions = (!message.text.is_empty() || idle).then(|| {
+        let can_copy = !message.text.is_empty() || message.thumbs.iter().any(Option::is_some);
+        let actions = (can_copy || idle).then(|| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(2.0))
-                .when(!message.text.is_empty(), |row| {
+                .when(can_copy, |row| {
                     row.child(
                         icon_button(
                             ("copy-user", index),
@@ -2635,8 +2986,9 @@ impl ChatView {
             .flex()
             .flex_col()
             .items_end()
-            .gap(px(3.0))
-            .child(bubble)
+            .gap(px(6.0))
+            .children(media_block)
+            .children(text_bubble)
             .children(actions)
     }
 
@@ -2645,6 +2997,7 @@ impl ChatView {
         index: usize,
         message: &Message,
         last: bool,
+        viewport_w: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         if self.editing == Some(index) {
@@ -2653,60 +3006,87 @@ impl ChatView {
         let palette = self.palette;
         let streaming = last && self.busy();
         let idle = !self.busy();
-        let body = div()
+        let has_media = !message.shots.is_empty() || message.audio.is_some();
+        let mut body = div()
             .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
             .font(theme::serif())
             .text_size(px(15.0))
             .line_height(relative(1.7));
-        let body = if !message.shots.is_empty() {
-            let hwnd = self.hwnd;
-            body.children(message.shots.iter().enumerate().map(|(n, shot)| {
-                let path = shot.path.clone();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .children(shot.thumb.clone().map(|thumb| {
-                        img(thumb)
-                            .max_w(px(340.0))
-                            .max_h(px(260.0))
-                            .rounded(px(10.0))
-                    }))
-                    .child(div().flex().gap(px(4.0)).children({
-                        let mut buttons = Vec::new();
-                        for (action, label) in
-                            ["打开", "复制", "文件夹", "改图"].into_iter().enumerate()
-                        {
-                            let path = path.clone();
-                            buttons.push(
-                                media_button(format!("shot-{index}-{n}-{action}"), label, palette)
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| match action {
-                                            0 => win::shell_open(&path),
-                                            1 => win::shell_copy_image(hwnd, &path),
-                                            2 => win::shell_select(&path),
-                                            _ => this.edit_shot(&path, window, cx),
-                                        },
-                                    ))
-                                    .into_any_element(),
-                            );
-                        }
-                        buttons
-                    }))
-                    .into_any_element()
-            }))
-        } else if let Some(card) = &message.audio {
-            body.child(self.audio_card(index, card, cx))
-        } else if message.text.is_empty() {
-            body.when(streaming, |body| body.child(waiting_dots(palette)))
-        } else {
-            body.children(
+        if !message.text.is_empty() {
+            body = body.children(
                 message
                     .view
                     .as_ref()
                     .map(|view| TextView::new(view).selectable(true)),
-            )
-        };
+            );
+        }
+        if !message.shots.is_empty() {
+            let hwnd = self.hwnd;
+            let shot_max_w = (viewport_w - 40.0).clamp(200.0, 380.0);
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(12.0))
+                    .children(message.shots.iter().enumerate().map(|(n, shot)| {
+                        let path = shot.path.clone();
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .gap(px(6.0))
+                            .children(shot.media.as_ref().map(|media| {
+                                imageview::image_card(
+                                    ("shot-img", index * 131 + n),
+                                    format!("shot-img-{index}-{n}"),
+                                    media,
+                                    shot_max_w,
+                                    320.0,
+                                    12.0,
+                                    palette,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_lightbox_at(GallerySlot::Shot(index, n), cx);
+                                }))
+                            }))
+                            .child(div().flex().gap(px(4.0)).children({
+                                let mut buttons = Vec::new();
+                                for (action, label) in
+                                    ["打开", "复制", "文件夹", "改图"].into_iter().enumerate()
+                                {
+                                    let path = path.clone();
+                                    buttons.push(
+                                        media_button(
+                                            format!("shot-{index}-{n}-{action}"),
+                                            label,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(
+                                            move |this, _, window, cx| match action {
+                                                0 => win::shell_open(&path),
+                                                1 => win::shell_copy_image(hwnd, &path),
+                                                2 => win::shell_select(&path),
+                                                _ => this.edit_shot(&path, window, cx),
+                                            },
+                                        ))
+                                        .into_any_element(),
+                                    );
+                                }
+                                buttons
+                            }))
+                    })),
+            );
+        }
+        if let Some(card) = &message.audio {
+            body = body.child(self.audio_card(index, card, cx));
+        }
+        if message.text.is_empty() && !has_media && streaming {
+            body = body.child(waiting_dots(palette));
+        }
         let copied = self.copied == Some(index);
         let speaking = self.speaking == Some(Playing::Reply(index));
         let can_speak = self.tts.is_some() && !message.text.is_empty();
@@ -2940,7 +3320,7 @@ impl ChatView {
                     .py(px(6.0))
                     .rounded(px(7.0))
                     .bg(palette.surface)
-                    .font_family("Consolas")
+                    .font(theme::mono())
                     .text_size(px(11.5))
                     .line_height(relative(1.5))
                     .text_color(palette.muted)
@@ -3085,8 +3465,7 @@ impl ChatView {
     }
 
     fn attachments(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.attachments.is_empty() || !self.image_spec().is_some_and(|spec| spec.supports_edit)
-        {
+        if self.attachments.is_empty() || !self.can_attach() {
             return None;
         }
         let palette = self.palette;
@@ -3095,17 +3474,42 @@ impl ChatView {
             .iter()
             .enumerate()
             .map(|(index, attachment)| {
+                let dims = attachment
+                    .media
+                    .as_ref()
+                    .map_or((0, 0), MediaImage::dimensions);
+                let (chip_w, chip_h, img_w, img_h) = imageview::chip_geometry(dims, 56.0, 42.0, 112.0);
+                let img_radius = if (chip_w - img_w).abs() < 0.5 && (chip_h - img_h).abs() < 0.5 {
+                    8.0
+                } else {
+                    4.0f32.min(img_w.min(img_h) * 0.25)
+                };
                 div()
-                    .size(px(52.0))
+                    .id(("attachment-chip", index))
+                    .w(px(chip_w + 2.0))
+                    .h(px(chip_h + 2.0))
+                    .flex_none()
                     .relative()
-                    .rounded(px(8.0))
+                    .rounded(px(9.0))
                     .overflow_hidden()
+                    .border_1()
+                    .border_color(palette.hairline)
+                    .bg(palette.surface)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(palette.selected)
-                    .child(match &attachment.thumb {
-                        Some(thumb) => img(thumb.clone()).size_full().into_any_element(),
+                    .cursor_pointer()
+                    .hover(move |style| style.border_color(palette.accent))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_attachment_lightbox(index, cx);
+                    }))
+                    .child(match &attachment.media {
+                        Some(media) => img(media.gpui.clone())
+                            .w(px(img_w))
+                            .h(px(img_h))
+                            .rounded(px(img_radius))
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
                         None => svg()
                             .path("icons/image.svg")
                             .size(px(20.0))
@@ -3113,24 +3517,35 @@ impl ChatView {
                             .into_any_element(),
                     })
                     .child(
-                        div().absolute().top(px(2.0)).right(px(2.0)).child(
-                            icon_button(
-                                ("remove-reference", index),
-                                "icons/x.svg",
-                                palette.ink,
-                                palette.raised,
-                            )
-                            .size(px(19.0))
+                        div()
+                            .id(("remove-reference", index))
+                            .absolute()
+                            .top(px(3.0))
+                            .right(px(3.0))
+                            .size(px(18.0))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(palette.hairline)
                             .bg(palette.raised)
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if index < this.attachments.len() {
-                                        this.attachments.remove(index);
-                                        cx.notify();
-                                    }
-                                },
-                            )),
-                        ),
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(palette.selected))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if index < this.attachments.len() {
+                                    this.attachments.remove(index);
+                                    cx.notify();
+                                }
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/x.svg")
+                                    .size(px(11.0))
+                                    .text_color(palette.ink),
+                            ),
                     )
             });
         Some(
@@ -3248,6 +3663,7 @@ impl ChatView {
             .is_some()
             .then(|| self.recorder.is_some() || self.transcribing);
         let ready = !self.input.read(cx).value().trim().is_empty()
+            || (matches!(self.mode, Mode::Chat) && !self.attachments.is_empty())
             || self.messages.last().is_some_and(|m| m.role == Role::User);
         let send = div()
             .id("send")
@@ -3411,7 +3827,12 @@ impl Drop for ChatView {
         if let Some(abort) = self.abort.take() {
             abort.abort();
         }
-        speech::silence();
+        if let Some(recorder) = self.recorder.take() {
+            let _ = recorder.stop();
+        }
+        if self.speaking.is_some() {
+            speech::silence();
+        }
     }
 }
 
@@ -3425,14 +3846,18 @@ impl Render for ChatView {
                 input.set_value(value, window, cx);
             });
         }
+        let vp = window.viewport_size();
+        let viewport = (f32::from(vp.width), f32::from(vp.height));
         let last = self.messages.len().saturating_sub(1);
         let rows: Vec<_> = self
             .messages
             .iter()
             .enumerate()
             .map(|(index, message)| match message.role {
-                Role::User => self.user_row(index, message, cx).into_any_element(),
-                Role::Assistant => self.reply_row(index, message, index == last, cx).into_any_element(),
+                Role::User => self.user_row(index, message, viewport.0, cx).into_any_element(),
+                Role::Assistant => self
+                    .reply_row(index, message, index == last, viewport.0, cx)
+                    .into_any_element(),
             })
             .collect();
         let error = self.error.clone().map(|reason| {
@@ -3483,7 +3908,18 @@ impl Render for ChatView {
             .gap(px(16.0))
             .children(rows)
             .children(error);
+        let lightbox = self.lightbox.as_ref().and_then(|lb| {
+            imageview::render_lightbox(
+                lb,
+                palette,
+                viewport,
+                cx,
+                |this: &mut Self| &mut this.lightbox,
+                Self::handle_lightbox_action,
+            )
+        });
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -3496,6 +3932,7 @@ impl Render for ChatView {
             .child(self.header(cx))
             .child(list)
             .child(self.composer(cx))
+            .children(lightbox)
     }
 }
 
@@ -3743,55 +4180,65 @@ fn voice_summary(voice: &str, api: SpeechApi, options: &speech::TtsOptions) -> S
     fields.join(" · ")
 }
 
-/// A generated picture for the reply, when gpui can read its format.
-fn gpui_image(bytes: &[u8]) -> Option<Arc<gpui_kit::Image>> {
-    let format = match image::extension(bytes) {
-        "png" => gpui_kit::ImageFormat::Png,
-        "jpg" | "jpeg" => gpui_kit::ImageFormat::Jpeg,
-        "webp" => gpui_kit::ImageFormat::Webp,
-        "gif" => gpui_kit::ImageFormat::Gif,
-        "bmp" => gpui_kit::ImageFormat::Bmp,
-        _ => return None,
-    };
-    Some(Arc::new(gpui_kit::Image::from_bytes(
-        format,
-        bytes.to_vec(),
-    )))
-}
-
-/// The captured content as the opening user message, with the picture to show.
-fn first_turn(content: Content) -> (Turn, Option<Arc<gpui_kit::Image>>) {
+/// The captured content as the opening user message, with decoded media headers.
+fn first_turn(content: Content) -> (Turn, Vec<Option<MediaImage>>) {
     match content {
-        Content::Text(text) => (Turn::user(text), None),
+        Content::Text(text) => (Turn::user(text), Vec::new()),
         Content::Files(files) => {
             let list: Vec<String> = files
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect();
-            (Turn::user(list.join("\n")), None)
+            (Turn::user(list.join("\n")), Vec::new())
         }
         Content::Image(image) => {
-            let (mime, thumb) = match image.format {
-                ImageFormat::Png => (
-                    "image/png",
-                    Some(Arc::new(gpui_kit::Image::from_bytes(
-                        gpui_kit::ImageFormat::Png,
-                        image.bytes.clone(),
-                    ))),
-                ),
-                ImageFormat::Dib => ("image/bmp", None),
+            let (mime, bytes) = match image.format {
+                ImageFormat::Png => ("image/png", image.bytes),
+                ImageFormat::Dib => {
+                    let bmp = imageview::dib_to_bmp(&image.bytes).unwrap_or(image.bytes);
+                    ("image/bmp", bmp)
+                }
             };
             let picture = Picture {
                 mime: mime.into(),
-                base64: win::base64(&image.bytes),
+                base64: win::base64(&bytes),
             };
+            let media = MediaImage::from_bytes(bytes);
             (
                 Turn {
                     pictures: vec![picture],
                     ..Turn::user("")
                 },
-                thumb,
+                vec![media],
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn first_turn_wraps_raw_dib_into_valid_bmp_for_api_and_preview() {
+        let img = ::image::RgbaImage::new(40, 24);
+        let mut bmp = Vec::new();
+        ::image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut bmp), ::image::ImageFormat::Bmp)
+            .unwrap();
+        let raw_dib = bmp[14..].to_vec();
+        let (turn, thumbs) = first_turn(Content::Image(crate::capture::Image {
+            format: ImageFormat::Dib,
+            bytes: raw_dib,
+        }));
+        assert_eq!(turn.pictures.len(), 1);
+        assert_eq!(turn.pictures[0].mime, "image/bmp");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&turn.pictures[0].base64)
+            .unwrap();
+        assert!(decoded.starts_with(b"BM"));
+        let media = thumbs[0].as_ref().expect("DIB fallback should produce a renderable MediaImage");
+        assert_eq!(media.dimensions(), (40, 24));
     }
 }

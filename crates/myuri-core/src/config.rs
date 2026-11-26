@@ -323,6 +323,16 @@ pub enum ContentKind {
     Files,
 }
 
+impl ContentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Files => "files",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Assistant {
@@ -951,11 +961,16 @@ fn validate_provider(
     Ok(())
 }
 
+fn line_number(source: &str, offset: usize) -> usize {
+    let end = offset.min(source.len());
+    source.as_bytes()[..end].iter().filter(|&&byte| byte == b'\n').count() + 1
+}
+
 fn describe(source: &str, error: &toml::de::Error) -> String {
     let message = error.message();
     match error.span() {
         Some(span) => {
-            let line = source[..span.start.min(source.len())].matches('\n').count() + 1;
+            let line = line_number(source, span.start);
             format!("第 {line} 行：{message}")
         }
         None => message.to_string(),
@@ -1522,5 +1537,29 @@ vertex = true
             assert_eq!(assistant.prompt_path(), format!("prompts/{}.md", assistant.name));
         }
         assert_eq!(assistants.len(), DEFAULT_PROMPTS.len());
+    }
+
+    #[test]
+    fn line_numbers_never_panic_on_non_utf8_boundaries() {
+        let source = "# 注释\nname = \"翻译😀\"\nbad = 1\n";
+        // Every byte offset (including inside multi-byte UTF-8 chars) and beyond len must work.
+        let first_nl = source.find('\n').unwrap();
+        let second_nl = source[first_nl + 1..].find('\n').unwrap() + first_nl + 1;
+        for offset in 0..=source.len() + 4 {
+            let expected = if offset <= first_nl {
+                1
+            } else if offset <= second_nl {
+                2
+            } else if offset < source.len() {
+                3
+            } else {
+                4
+            };
+            assert_eq!(line_number(source, offset), expected, "offset {offset}");
+        }
+        assert_eq!(line_number(source, usize::MAX), 4);
+        assert_eq!(ContentKind::Text.as_str(), "text");
+        assert_eq!(ContentKind::Image.as_str(), "image");
+        assert_eq!(ContentKind::Files.as_str(), "files");
     }
 }

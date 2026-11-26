@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::DataExchange::{AddClipboardFormatListener, CountClipboardFormats};
 use windows::Win32::System::Threading::{GetCurrentThreadId, INFINITE};
@@ -24,10 +24,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GA_PARENT, GUITHREADINFO, GetAncestor, GetGUIThreadInfo,
     GetWindowThreadProcessId, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_NOREMOVE,
     PM_REMOVE, PeekMessageW, PostThreadMessageW, QS_ALLINPUT, WM_APP, WM_CLIPBOARDUPDATE,
+    WindowFromPoint,
 };
 use windows::core::w;
 
 use myuri_core::config::{self, ContentKind};
+use myuri_core::gesture::Pos;
 
 use crate::applog::{debug, info};
 use crate::clipboard;
@@ -88,33 +90,138 @@ impl Image {
             ImageFormat::Png => None,
             // Header size, then width and height; a negative height means the
             // rows run top to bottom.
-            ImageFormat::Dib => Some((
-                i32::from_le_bytes(field(4)?).unsigned_abs(),
-                i32::from_le_bytes(field(8)?).unsigned_abs(),
-            )),
+            ImageFormat::Dib => {
+                let header = u32::from_le_bytes(field(0)?);
+                if header == 12 {
+                    let w = u16::from_le_bytes(bytes.get(4..6)?.try_into().ok()?);
+                    let h = u16::from_le_bytes(bytes.get(6..8)?.try_into().ok()?);
+                    Some((u32::from(w), u32::from(h)))
+                } else if header >= 40 {
+                    Some((
+                        i32::from_le_bytes(field(4)?).unsigned_abs(),
+                        i32::from_le_bytes(field(8)?).unsigned_abs(),
+                    ))
+                } else {
+                    None
+                }
+            }
         }
     }
 }
 
-fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
-    use image::codecs::bmp::BmpDecoder;
-    use image::{DynamicImage, imageops::FilterType};
+/// Longest side sent to a model; larger pictures are scaled down.
+const LONGEST_IMAGE_SIDE: u32 = 2400;
 
-    /// Longest side sent to a model; larger pictures are scaled down.
-    const LONGEST: u32 = 2400;
-    let decoder = BmpDecoder::new_without_file_header(std::io::Cursor::new(dib)).ok()?;
-    let mut pixels = DynamicImage::from_decoder(decoder).ok()?.into_rgba8();
+/// Prepend a 14-byte `BITMAPFILEHEADER` to a raw clipboard DIB/DIBV5.
+///
+/// `image 0.25`'s `BmpDecoder::new_without_file_header` adds an extra 12-byte
+/// bitmask offset for `BITMAPV4HEADER`/`BITMAPV5HEADER` with `BI_BITFIELDS` even
+/// though those headers already store the masks inline. Supplying an explicit
+/// `bfOffBits` avoids that 12-byte pixel shift / EOF failure.
+fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
+    let field = |at: usize| -> Option<[u8; 4]> { dib.get(at..at + 4)?.try_into().ok() };
+    let header_size = u32::from_le_bytes(field(0)?) as usize;
+    if header_size < 12 || header_size > dib.len() {
+        return None;
+    }
+    let (extra_masks, palette_bytes) = if header_size == 12 {
+        let bits = u16::from_le_bytes(dib.get(10..12)?.try_into().ok()?);
+        let palette = if bits <= 8 { (1usize << bits) * 3 } else { 0 };
+        (0usize, palette)
+    } else if header_size >= 40 {
+        let bits = u16::from_le_bytes(dib.get(14..16)?.try_into().ok()?);
+        let compression = u32::from_le_bytes(field(16)?);
+        let clr_used = u32::from_le_bytes(field(32)?) as usize;
+        // Only 40-byte BITMAPINFOHEADER places bitfield masks after the header.
+        let masks = if header_size == 40 {
+            match compression {
+                3 => 12, // BI_BITFIELDS
+                6 => 16, // BI_ALPHABITFIELDS
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        let entries = if clr_used > 0 {
+            clr_used
+        } else if bits <= 8 {
+            1usize << bits
+        } else {
+            0
+        };
+        (masks, entries.checked_mul(4)?)
+    } else {
+        return None;
+    };
+    let pixel_offset = 14usize
+        .checked_add(header_size)?
+        .checked_add(extra_masks)?
+        .checked_add(palette_bytes)?;
+    let total_size = 14usize.checked_add(dib.len())?;
+    if pixel_offset > total_size {
+        return None;
+    }
+    let total_size_u32 = u32::try_from(total_size).ok()?;
+    let pixel_offset_u32 = u32::try_from(pixel_offset).ok()?;
+    let mut bmp = Vec::with_capacity(total_size);
+    bmp.extend_from_slice(b"BM");
+    bmp.extend_from_slice(&total_size_u32.to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&pixel_offset_u32.to_le_bytes());
+    bmp.extend_from_slice(dib);
+    Some(bmp)
+}
+
+fn encode_picture_png(mut picture: image::DynamicImage) -> Option<Vec<u8>> {
+    use image::imageops::FilterType;
+    if picture.width().max(picture.height()) > LONGEST_IMAGE_SIDE {
+        picture = picture.resize(LONGEST_IMAGE_SIDE, LONGEST_IMAGE_SIDE, FilterType::Triangle);
+    }
+    let mut png = Vec::new();
+    picture
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+/// Normalize encoded image bytes (PNG/JPEG/WebP/BMP) into a PNG `Image`.
+pub fn image_bytes_to_png(bytes: Vec<u8>) -> Option<Image> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let candidate = Image { format: ImageFormat::Png, bytes };
+        if candidate
+            .dimensions()
+            .is_some_and(|(w, h)| w > 0 && h > 0 && w.max(h) <= LONGEST_IMAGE_SIDE)
+        {
+            return Some(candidate);
+        }
+        let decoded = image::load_from_memory(&candidate.bytes).ok()?;
+        let png = encode_picture_png(decoded)?;
+        return Some(Image { format: ImageFormat::Png, bytes: png });
+    }
+    let decoded = image::load_from_memory(&bytes).ok()?;
+    let png = encode_picture_png(decoded)?;
+    Some(Image { format: ImageFormat::Png, bytes: png })
+}
+
+fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+    use image::DynamicImage;
+    use image::codecs::bmp::BmpDecoder;
+
+    let decoded = dib_to_bmp(dib)
+        .and_then(|bmp| {
+            let decoder = BmpDecoder::new(std::io::Cursor::new(bmp)).ok()?;
+            DynamicImage::from_decoder(decoder).ok()
+        })
+        .or_else(|| {
+            let decoder = BmpDecoder::new_without_file_header(std::io::Cursor::new(dib)).ok()?;
+            DynamicImage::from_decoder(decoder).ok()
+        })?;
+    let mut pixels = decoded.into_rgba8();
     // Screenshots often carry an alpha channel that is zero everywhere.
     if pixels.pixels().all(|pixel| pixel[3] == 0) {
         pixels.pixels_mut().for_each(|pixel| pixel[3] = 255);
     }
-    let mut picture = DynamicImage::ImageRgba8(pixels);
-    if picture.width().max(picture.height()) > LONGEST {
-        picture = picture.resize(LONGEST, LONGEST, FilterType::Triangle);
-    }
-    let mut png = Vec::new();
-    picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
-    Some(png)
+    encode_picture_png(DynamicImage::ImageRgba8(pixels))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,9 +281,9 @@ impl From<&config::CaptureSettings> for CaptureSettings {
 }
 
 enum Msg {
-    Press { press: u64, target: WindowInfo },
+    Press { press: u64, target: WindowInfo, pos: Pos },
     Cancel { press: u64 },
-    Resolve { press: u64, target: Option<WindowInfo> },
+    Resolve { press: u64, target: Option<WindowInfo>, pos: Option<Pos> },
     Settings(CaptureSettings),
     Quit,
 }
@@ -188,10 +295,10 @@ pub struct CaptureHandle {
 }
 
 impl CaptureHandle {
-    /// The right button went down over `target`. If the press lasts, its
-    /// selection is read before the panel is asked for.
-    pub fn press(&self, press: u64, target: WindowInfo) {
-        self.send(Msg::Press { press, target });
+    /// The right button went down over `target` at `pos`. If the press lasts,
+    /// its selection is read before the panel is asked for.
+    pub fn press(&self, press: u64, target: WindowInfo, pos: Pos) {
+        self.send(Msg::Press { press, target, pos });
     }
 
     /// The press turned out to be a click or a drag.
@@ -200,8 +307,8 @@ impl CaptureHandle {
     }
 
     /// The panel was asked for. Answers with `UiMsg::Captured`.
-    pub fn resolve(&self, press: u64, target: Option<WindowInfo>) {
-        self.send(Msg::Resolve { press, target });
+    pub fn resolve(&self, press: u64, target: Option<WindowInfo>, pos: Option<Pos>) {
+        self.send(Msg::Resolve { press, target, pos });
     }
 
     pub fn apply(&self, settings: CaptureSettings) {
@@ -290,8 +397,8 @@ struct Worker {
     /// Owns the clipboard while restoring and hears about its changes.
     window: HWND,
     uia: Option<Uia>,
-    /// A press under way: its id, where the focus is, and when to read ahead.
-    waiting: Option<(u64, WindowInfo, u64)>,
+    /// A press under way: its id, target window, pointer position, and read-ahead due time.
+    waiting: Option<(u64, WindowInfo, Pos, u64)>,
     /// The selection read ahead for a press.
     ahead: Option<(u64, Selection)>,
 }
@@ -300,46 +407,47 @@ impl Worker {
     fn run(mut self, rx: Receiver<Msg>) {
         loop {
             let timeout = match &self.waiting {
-                Some((_, _, due)) => due.saturating_sub(win::now_ms()) as u32,
+                Some((_, _, _, due)) => due.saturating_sub(win::now_ms()) as u32,
                 None => INFINITE,
             };
             wait(timeout);
             while let Ok(message) = rx.try_recv() {
                 match message {
-                    Msg::Press { press, target } => {
+                    Msg::Press { press, target, pos } => {
                         self.ahead = None;
-                        self.waiting = Some((press, target, win::now_ms() + READ_AHEAD_MS));
+                        self.waiting = Some((press, target, pos, win::now_ms() + READ_AHEAD_MS));
                     }
                     Msg::Cancel { press } => {
                         self.waiting.take_if(|(waiting, ..)| *waiting == press);
                         self.ahead.take_if(|(ahead, _)| *ahead == press);
                     }
-                    Msg::Resolve { press, target } => self.resolve(press, target),
+                    Msg::Resolve { press, target, pos } => self.resolve(press, target, pos),
                     Msg::Settings(settings) => self.settings = settings,
                     Msg::Quit => return,
                 }
             }
-            if let Some((press, target, _)) =
-                self.waiting.take_if(|(_, _, due)| win::now_ms() >= *due)
+            if let Some((press, target, pos, _)) =
+                self.waiting.take_if(|(_, _, _, due)| win::now_ms() >= *due)
             {
-                if !is_web(&focus_chain(&target)) {
-                    self.ahead = Some((press, self.selection()));
+                let chain = focus_chain(&target);
+                if !is_web_context(&target, Some(pos), &chain) {
+                    self.ahead = Some((press, self.selection(Some(pos))));
                 }
             }
         }
     }
 
-    fn resolve(&mut self, press: u64, target: Option<WindowInfo>) {
+    fn resolve(&mut self, press: u64, target: Option<WindowInfo>, pos: Option<Pos>) {
         let started = Instant::now();
         self.waiting = None;
         let ahead = self.ahead.take().filter(|(read, _)| *read == press).map(|(_, s)| s);
         let (selected, how) = match &target {
-            Some(target) => self.read_selection(target, ahead),
+            Some(target) => self.read_selection(target, pos, ahead),
             None => (None, "no window"),
         };
         let content = match selected {
             Some(content) => Some((content, Origin::Selection)),
-            None => self.recent_copy().map(|content| (content, Origin::Clipboard)),
+            None => self.fallback_clipboard().map(|content| (content, Origin::Clipboard)),
         };
         let capture = Captured { content };
         debug!(
@@ -353,14 +461,15 @@ impl Worker {
     fn read_selection(
         &mut self,
         target: &WindowInfo,
+        pos: Option<Pos>,
         ahead: Option<Selection>,
     ) -> (Option<Content>, &'static str) {
         let chain = focus_chain(target);
-        let web = is_web(&chain);
+        let web = is_web_context(target, pos, &chain);
         let selection = match ahead {
             Some(selection) => selection,
             None if web => Selection::Unsupported,
-            None => self.selection(),
+            None => self.selection(pos),
         };
         match selection {
             Selection::Text(text) => return (Some(Content::Text(text)), "ui automation"),
@@ -371,6 +480,11 @@ impl Worker {
         }
         if shell::is_file_view(target) {
             let files = shell::selected_files(target);
+            if files.len() == 1
+                && let Some(image) = clipboard::load_image_file(&files[0])
+            {
+                return (Some(Content::Image(image)), "shell image");
+            }
             return ((!files.is_empty()).then_some(Content::Files(files)), "shell");
         }
         match chord_for(&target.exe, &chain, &self.settings) {
@@ -379,11 +493,23 @@ impl Worker {
         }
     }
 
-    fn selection(&mut self) -> Selection {
+    fn selection(&mut self, pos: Option<Pos>) -> Selection {
         if self.uia.is_none() {
             self.uia = Uia::new();
         }
-        self.uia.as_ref().map_or(Selection::Unsupported, Uia::selection)
+        self.uia.as_ref().map_or(Selection::Unsupported, |uia| uia.selection(pos))
+    }
+
+    fn wait_sequence_change(&self, before: u32, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while clipboard::sequence() == before {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            wait(left.as_millis().max(1) as u32);
+        }
+        true
     }
 
     /// Send a copy shortcut, read what it produced and restore the clipboard.
@@ -398,43 +524,86 @@ impl Worker {
         };
         BUSY.store(true, Ordering::Relaxed);
         let before = clipboard::sequence();
-        keys::send(chord);
-
-        let deadline = Instant::now() + self.settings.wait;
-        while clipboard::sequence() == before {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
+        let changed = match chord {
+            Chord::CtrlInsertThenC => {
+                // Stage 1: try Ctrl+Insert first; only send Ctrl+C if the
+                // clipboard sequence did not move.
+                let stage1 = (self.settings.wait / 2)
+                    .min(Duration::from_millis(90))
+                    .max(Duration::from_millis(25));
+                keys::send(Chord::CtrlInsert);
+                if self.wait_sequence_change(before, stage1) {
+                    true
+                } else {
+                    let stage2 = self
+                        .settings
+                        .wait
+                        .saturating_sub(stage1)
+                        .max(Duration::from_millis(60));
+                    keys::send(Chord::CtrlC);
+                    self.wait_sequence_change(before, stage2)
+                }
             }
-            wait(left.as_millis().max(1) as u32);
-        }
-        let mut content = None;
-        if clipboard::sequence() != before {
+            other => {
+                keys::send(other);
+                self.wait_sequence_change(before, self.settings.wait)
+            }
+        };
+        let mut raw = None;
+        if changed {
             // A program may empty the clipboard first and fill it a moment
             // later.
             let settle = Instant::now() + Duration::from_millis(60);
             while unsafe { CountClipboardFormats() } == 0 && Instant::now() < settle {
                 wait(5);
             }
-            content = clipboard::read(self.window, true);
+            raw = clipboard::read_raw(self.window, true);
             if !clipboard::restore(self.window, &snapshot) {
                 info!("capture: could not put the clipboard back");
             }
         }
         OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+        // Drain any WM_CLIPBOARDUPDATE posted by our own restore while BUSY is still set.
+        pump();
+        OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
         BUSY.store(false, Ordering::Relaxed);
-        content
+        raw.map(clipboard::RawCapture::into_content)
     }
 
-    /// Something another program put on the clipboard a moment ago.
-    fn recent_copy(&self) -> Option<Content> {
-        let changed = CHANGED_AT.load(Ordering::Relaxed);
-        let age = Duration::from_millis(win::now_ms().checked_sub(changed)?);
-        if age > self.settings.recent || self.settings.recent.is_zero() {
+    /// Fallback to the clipboard when nothing is selected: recent copies of any
+    /// kind within `clipboard_recent_secs`, plus an active clipboard image even
+    /// past that short window or copied before Myuri started.
+    fn fallback_clipboard(&self) -> Option<Content> {
+        if self.settings.recent.is_zero() {
             return None;
         }
-        clipboard::read(self.window, false)
+        let changed = CHANGED_AT.load(Ordering::Relaxed);
+        let now = win::now_ms();
+        if accept_clipboard_fallback(ContentKind::Text, changed, now, self.settings.recent) {
+            return clipboard::read(self.window, false);
+        }
+        clipboard::read_clipboard_image_if_primary(self.window)
     }
+}
+
+/// Whether clipboard content of `kind` is eligible as a fallback when nothing
+/// is selected. Text/files stay within `recent`; an active clipboard image is
+/// always eligible unless clipboard fallback is disabled (`recent == 0`).
+fn accept_clipboard_fallback(
+    kind: ContentKind,
+    changed_at: u64,
+    now_ms: u64,
+    recent: Duration,
+) -> bool {
+    if recent.is_zero() {
+        return false;
+    }
+    if kind == ContentKind::Image {
+        return true;
+    }
+    now_ms
+        .checked_sub(changed_at)
+        .is_some_and(|elapsed| Duration::from_millis(elapsed) <= recent)
 }
 
 /// Window classes from the focused control up to its top-level window.
@@ -461,11 +630,50 @@ fn focus_chain(target: &WindowInfo) -> Vec<String> {
     }
 }
 
-/// Chromium (Chrome, Edge, Electron, WebView2, CEF) and Firefox. They copy
-/// with Ctrl+Insert, and they turn on their accessibility engine for good
-/// once a UI Automation client asks them anything.
-fn is_web(chain: &[String]) -> bool {
-    chain.iter().any(|class| class.starts_with("Chrome_") || class.starts_with("Mozilla"))
+/// Window classes (and executable name, when out-of-process like WebView2) from
+/// the control directly under `pos` up to its top-level window.
+fn point_chain(target: &WindowInfo, pos: Pos) -> (Vec<String>, String) {
+    unsafe {
+        let under = WindowFromPoint(POINT { x: pos.x, y: pos.y });
+        if under.0.is_null() {
+            return (Vec::new(), String::new());
+        }
+        let target_pid = win::window_pid(target.handle());
+        let under_pid = win::window_pid(under);
+        let exe = if under_pid != 0 && under_pid != target_pid {
+            win::inspect_process(under_pid).exe
+        } else {
+            target.exe.clone()
+        };
+        let mut chain = Vec::new();
+        let mut hwnd = under;
+        while !hwnd.0.is_null() && chain.len() < 16 {
+            chain.push(win::class_name(hwnd));
+            if hwnd == target.handle() {
+                break;
+            }
+            hwnd = GetAncestor(hwnd, GA_PARENT);
+        }
+        (chain, exe)
+    }
+}
+
+/// Chromium (Chrome, Edge, Electron, WebView2, CEF) and Firefox. They turn on
+/// their accessibility engine for good once a UI Automation client asks them
+/// anything, so UIA is never called on them.
+fn is_web(exe: &str, chain: &[String]) -> bool {
+    exe == "msedgewebview2.exe"
+        || chain.iter().any(|class| class.starts_with("Chrome_") || class.starts_with("Mozilla"))
+}
+
+fn is_web_context(target: &WindowInfo, pos: Option<Pos>, focus: &[String]) -> bool {
+    if is_web(&target.exe, focus) {
+        return true;
+    }
+    pos.is_some_and(|p| {
+        let (chain, exe) = point_chain(target, p);
+        is_web(&exe, &chain)
+    })
 }
 
 const TERMINAL_CLASSES: &[&str] = &[
@@ -494,8 +702,37 @@ const TERMINAL_EXES: &[&str] = &[
     "mobaxterm.exe",
     "windterm.exe",
     "finalshell.exe",
+    "electerm.exe",
+    "termius.exe",
+    "terminus.exe",
     "devenv.exe",
     "zed.exe",
+];
+
+/// Editors and IDEs (including Electron-based ones) with an integrated terminal
+/// pane where Ctrl+C could interrupt a running command.
+const IDE_EXES: &[&str] = &[
+    "code.exe",
+    "code - insiders.exe",
+    "cursor.exe",
+    "windsurf.exe",
+    "antigravity.exe",
+    "vscodium.exe",
+    "trae.exe",
+    "kiro.exe",
+    "fleet.exe",
+    "positron.exe",
+    "idea64.exe",
+    "pycharm64.exe",
+    "clion64.exe",
+    "rustrover64.exe",
+    "webstorm64.exe",
+    "goland64.exe",
+    "rider64.exe",
+    "datagrip64.exe",
+    "phpstorm64.exe",
+    "rubymine64.exe",
+    "studio64.exe",
 ];
 
 /// Terminals that copy with Ctrl+Shift+C and pass Ctrl+Insert to the shell.
@@ -523,8 +760,8 @@ fn chord_for(exe: &str, chain: &[String], settings: &CaptureSettings) -> Option<
         return Some(Chord::CtrlShiftC);
     }
     let ctrl_c_is_safe = settings.ctrl_c_fallback
-        && !is_web(chain)
         && !TERMINAL_EXES.contains(&exe)
+        && !IDE_EXES.contains(&exe)
         && !chain.iter().any(|class| TERMINAL_CLASSES.contains(&class.as_str()))
         && !settings.never_ctrl_c.iter().any(|name| name == exe);
     Some(if ctrl_c_is_safe { Chord::CtrlInsertThenC } else { Chord::CtrlInsert })
@@ -554,15 +791,69 @@ mod tests {
     }
 
     #[test]
-    fn web_engines_get_ctrl_insert_only() {
-        // Editors built on Electron have a terminal pane.
+    fn electron_ides_get_ctrl_insert_only_while_browsers_and_web_apps_get_two_stage() {
+        // Editors built on Electron have a terminal pane and must never get Ctrl+C.
         assert_eq!(chord("code.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsert));
-        assert_eq!(chord("firefox.exe", &["MozillaWindowClass"]), Some(Chord::CtrlInsert));
-        // A web view embedded in a native window.
+        assert_eq!(chord("cursor.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsert));
+        assert_eq!(chord("antigravity.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsert));
+        assert_eq!(chord("windsurf.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsert));
+        // Browsers and non-IDE web/Electron apps try Ctrl+Insert first, then Ctrl+C.
+        assert_eq!(chord("chrome.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsertThenC));
+        assert_eq!(chord("msedge.exe", &["Chrome_WidgetWin_1"]), Some(Chord::CtrlInsertThenC));
+        assert_eq!(chord("firefox.exe", &["MozillaWindowClass"]), Some(Chord::CtrlInsertThenC));
         assert_eq!(
             chord("app.exe", &["Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_0", "AppFrame"]),
-            Some(Chord::CtrlInsert)
+            Some(Chord::CtrlInsertThenC)
         );
+    }
+
+    #[test]
+    fn web_detection_covers_chromium_firefox_and_out_of_process_webview2() {
+        assert!(is_web("chrome.exe", &["Chrome_WidgetWin_1".into()]));
+        assert!(is_web("firefox.exe", &["MozillaWindowClass".into()]));
+        assert!(is_web("msedgewebview2.exe", &["HostClass".into()]));
+        assert!(!is_web("notepad.exe", &["Notepad".into()]));
+    }
+
+    #[test]
+    fn clipboard_fallback_keeps_images_active_while_expiring_stale_text() {
+        let recent = Duration::from_secs(30);
+        // Active clipboard image works even past 30s or copied before startup (u64::MAX).
+        assert!(accept_clipboard_fallback(ContentKind::Image, u64::MAX, 5_000, recent));
+        assert!(accept_clipboard_fallback(ContentKind::Image, 1_000, 120_000, recent));
+        // Text/files stay gated by the recency window.
+        assert!(!accept_clipboard_fallback(ContentKind::Text, u64::MAX, 5_000, recent));
+        assert!(accept_clipboard_fallback(ContentKind::Text, 10_000, 35_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Text, 10_000, 45_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Files, 10_000, 45_000, recent));
+        // Setting clipboard_recent_secs = 0 disables clipboard fallback completely.
+        assert!(!accept_clipboard_fallback(ContentKind::Image, 10_000, 12_000, Duration::ZERO));
+        assert!(!accept_clipboard_fallback(ContentKind::Text, 10_000, 12_000, Duration::ZERO));
+    }
+
+    #[test]
+    fn dibv5_with_bitfields_becomes_png_without_pixel_shift() {
+        // 2 x 1 pixels, 32-bit BITMAPV5HEADER (124 bytes) with BI_BITFIELDS (3),
+        // bitmasks inline inside the 124-byte header and pixels right at offset 124.
+        let mut dibv5 = vec![0u8; 124];
+        dibv5[0..4].copy_from_slice(&124u32.to_le_bytes());
+        dibv5[4..8].copy_from_slice(&2i32.to_le_bytes());
+        dibv5[8..12].copy_from_slice(&1i32.to_le_bytes());
+        dibv5[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dibv5[14..16].copy_from_slice(&32u16.to_le_bytes());
+        dibv5[16..20].copy_from_slice(&3u32.to_le_bytes()); // BI_BITFIELDS
+        dibv5[40..44].copy_from_slice(&0x00FF_0000u32.to_le_bytes()); // R
+        dibv5[44..48].copy_from_slice(&0x0000_FF00u32.to_le_bytes()); // G
+        dibv5[48..52].copy_from_slice(&0x0000_00FFu32.to_le_bytes()); // B
+        dibv5[52..56].copy_from_slice(&0xFF00_0000u32.to_le_bytes()); // A
+        // BGRA pixels: red (opaque) and green (opaque)
+        dibv5.extend([0, 0, 255, 255, 0, 255, 0, 255]);
+        let png = Image { format: ImageFormat::Dib, bytes: dibv5 }.into_png();
+        assert_eq!(png.format, ImageFormat::Png);
+        assert_eq!(png.dimensions(), Some((2, 1)));
+        let decoded = image::load_from_memory(&png.bytes).unwrap().into_rgba8();
+        assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(decoded.get_pixel(1, 0).0, [0, 255, 0, 255]);
     }
 
     #[test]

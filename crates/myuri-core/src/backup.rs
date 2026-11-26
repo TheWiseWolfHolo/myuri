@@ -35,6 +35,7 @@ const CONFIG_CHECKS: &[(&str, Check)] = &[
     (config::PROVIDERS_FILE, |text| config::parse_providers(text).map(|_| ())),
     (config::IMAGE_PROVIDERS_FILE, |text| config::parse_image_providers(text).map(|_| ())),
     (config::SPEECH_PROVIDERS_FILE, |text| config::parse_speech_providers(text).map(|_| ())),
+    (crate::mcp::MCP_FILE, |text| crate::mcp::parse_servers(text).map(|_| ())),
 ];
 
 fn validate_config(name: &str, check: Check, bytes: &[u8]) -> Result<(), String> {
@@ -106,7 +107,7 @@ pub fn collect(dir: &Path, with_history: bool) -> Result<BTreeMap<String, Vec<u8
         validate_config(name, check, &bytes)?;
         files.insert(name.to_string(), bytes);
     }
-    let mut paths = vec![PathBuf::from(crate::mcp::MCP_FILE)];
+    let mut paths = Vec::new();
     let folders = FOLDERS.iter().copied().chain(with_history.then_some(HISTORY_DIR));
     for folder in folders {
         walk(dir, &dir.join(folder), &mut paths);
@@ -331,5 +332,38 @@ mod tests {
         assert!(!dir.join("prompts/a.md").exists());
         assert!(safe("C:/x").is_none() && safe("a\\b").is_none() && safe("a/b.md").is_some());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn corrupt_mcp_config_is_rejected_on_collect_and_restore() {
+        let dir = scratch("mcp");
+        let broken_restore = BTreeMap::from([
+            ("prompts/a.md".to_string(), b"x".to_vec()),
+            (crate::mcp::MCP_FILE.to_string(), b"[[server]]\nname = \"bad\"\ncommand = \"a\"\nurl = \"https://x\"\n".to_vec()),
+        ]);
+        let bundle = Bundle::open(&pack(&broken_restore, None, 1).unwrap()).unwrap();
+        let err = bundle.restore(&dir, 1).unwrap_err();
+        assert!(err.contains(crate::mcp::MCP_FILE), "{err}");
+        assert!(!dir.join("prompts/a.md").exists());
+
+        let bad_toml = BTreeMap::from([
+            (crate::mcp::MCP_FILE.to_string(), b"[[server]\n".to_vec()),
+        ]);
+        let bundle = Bundle::open(&pack(&bad_toml, None, 1).unwrap()).unwrap();
+        assert!(bundle.restore(&dir, 1).unwrap_err().contains(crate::mcp::MCP_FILE));
+
+        fs::write(dir.join(crate::mcp::MCP_FILE), "[[server]]\nname = \"bad name\"\ncommand = \"x\"\n").unwrap();
+        assert!(collect(&dir, false).unwrap_err().contains(crate::mcp::MCP_FILE));
+
+        let valid = "[[server]]\nname = \"docs\"\nurl = \"https://example.test/mcp\"\n";
+        fs::write(dir.join(crate::mcp::MCP_FILE), valid).unwrap();
+        let files = collect(&dir, false).unwrap();
+        assert_eq!(files[crate::mcp::MCP_FILE], valid.as_bytes());
+        let target = scratch("mcp-restore");
+        let bundle = Bundle::open(&pack(&files, None, 2).unwrap()).unwrap();
+        assert_eq!(bundle.restore(&target, 2).unwrap(), 1);
+        assert_eq!(fs::read_to_string(target.join(crate::mcp::MCP_FILE)).unwrap(), valid);
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(target);
     }
 }
