@@ -43,7 +43,13 @@ at the mouse; say so instead of claiming they were verified.
   messages. Windows silently removes a slow low-level hook.
 - Never send Ctrl+C to a terminal, and never call UI Automation on Chromium or
   Firefox windows. Both rules live in `capture.rs` with their reasons.
-- The clipboard is restored exactly or not touched at all.
+- The clipboard is restored exactly or not touched at all. A copy shortcut
+  answered only after its wait is undone for another 1.5 s (`LATE_COPY_MS`).
+  A clipboard that cannot be set aside is left alone, and the log names the
+  format that could not be read.
+- A picture copied within the last 5 s (`FRESH_IMAGE_MS`) is offered without
+  sending a copy shortcut, ahead of a selection only a shortcut could read.
+  UI Automation text and Explorer selections still come first.
 - Logs never contain captured content, only kinds and sizes.
 - Configuration in `%APPDATA%\Myuri` includes `config.toml` and
   `assistants.toml`. Unknown keys and out-of-range values are errors. Files

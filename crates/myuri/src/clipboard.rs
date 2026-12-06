@@ -15,7 +15,6 @@ use windows::Win32::System::Memory::{
 };
 use windows::core::PCWSTR;
 
-use crate::applog::debug;
 use crate::capture::{Content, Image, ImageFormat};
 use crate::win::wide;
 
@@ -229,15 +228,47 @@ fn skipped(format: u32, name: &str) -> bool {
                 | "IsShowingLayered"
                 | "IsShowingText"
                 | "ExcludeClipboardContentFromMonitorProcessing"
+                // Firefox lists this next to the bitmap of a copied image. It
+                // stands for an object inside Firefox and has no bytes to read.
+                | "application/x-moz-nativeimage"
         ),
     }
 }
 
-/// Copy the clipboard aside. `None` means it could not be captured in full,
+/// Why the clipboard could not be copied aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapshotError {
+    /// Another program kept the clipboard open.
+    Busy,
+    /// A format that has to be carried over has no bytes to read.
+    Unreadable(u32),
+    TooLarge,
+    TooSlow,
+}
+
+impl std::fmt::Display for SnapshotError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Busy => f.write_str("another program is holding it open"),
+            Self::Unreadable(format) => {
+                let name = if *format >= 0xC000 { format_name(*format) } else { String::new() };
+                if name.is_empty() {
+                    write!(f, "format {format:#x} cannot be read")
+                } else {
+                    write!(f, "format {format:#x} ({name}) cannot be read")
+                }
+            }
+            Self::TooLarge => f.write_str("it holds too much"),
+            Self::TooSlow => f.write_str("reading it takes too long"),
+        }
+    }
+}
+
+/// Copy the clipboard aside. An error means it could not be captured in full,
 /// in which case the caller must leave the clipboard alone.
-pub fn snapshot(owner: HWND) -> Option<Snapshot> {
+pub fn snapshot(owner: HWND) -> Result<Snapshot, SnapshotError> {
     let started = Instant::now();
-    let clipboard = Open::new(owner)?;
+    let clipboard = Open::new(owner).ok_or(SnapshotError::Busy)?;
     let mut offered = clipboard.formats();
     offered.retain(|&format| {
         !skipped(
@@ -249,28 +280,21 @@ pub fn snapshot(owner: HWND) -> Option<Snapshot> {
             },
         )
     });
-    snapshot_formats(offered, started, |format| {
-        let bytes = clipboard.bytes(format);
-        if bytes.is_none() {
-            let name = if format >= 0xC000 { format_name(format) } else { String::new() };
-            debug!("clipboard: snapshot could not read format {format:#x} ({name})");
-        }
-        bytes
-    })
+    snapshot_formats(offered, started, |format| clipboard.bytes(format))
 }
 
 fn snapshot_formats(
     offered: Vec<u32>,
     started: Instant,
     mut copy: impl FnMut(u32) -> Option<Vec<u8>>,
-) -> Option<Snapshot> {
+) -> Result<Snapshot, SnapshotError> {
     let mut ordered: Vec<_> = offered.into_iter().enumerate().collect();
     // Read the lossless variants first. The enumeration also contains sibling
     // formats supplied explicitly by the owner, so keep those bytes too.
     ordered.sort_by_key(|&(_, format)| !matches!(format, CF_UNICODETEXT | CF_DIBV5));
     let mut formats = Vec::new();
     let mut total = 0;
-    let mut missing_family = [false; 2];
+    let mut missing_family = [None; 2];
     let mut saved_family = [false; 2];
     let mut saved_dibv5_bytes = 0usize;
     for (position, format) in ordered {
@@ -286,8 +310,10 @@ fn snapshot_formats(
             _ => None,
         };
         let Some(bytes) = copy(format) else {
-            let family = family?;
-            missing_family[family] = true;
+            let Some(family) = family else {
+                return Err(SnapshotError::Unreadable(format));
+            };
+            missing_family[family].get_or_insert(format);
             continue;
         };
         if let Some(family) = family {
@@ -297,19 +323,24 @@ fn snapshot_formats(
             saved_dibv5_bytes = bytes.len();
         }
         total += bytes.len();
-        if total > SNAPSHOT_BYTES || started.elapsed() > SNAPSHOT_TIME {
-            return None;
+        if total > SNAPSHOT_BYTES {
+            return Err(SnapshotError::TooLarge);
+        }
+        if started.elapsed() > SNAPSHOT_TIME {
+            return Err(SnapshotError::TooSlow);
         }
         formats.push((position, format, bytes));
     }
-    if missing_family.into_iter().zip(saved_family).any(|(missing, saved)| missing && !saved)
-        || started.elapsed() > SNAPSHOT_TIME
-    {
-        return None;
+    let lost = missing_family.into_iter().zip(saved_family).find_map(|(missing, saved)| missing.filter(|_| !saved));
+    if let Some(format) = lost {
+        return Err(SnapshotError::Unreadable(format));
+    }
+    if started.elapsed() > SNAPSHOT_TIME {
+        return Err(SnapshotError::TooSlow);
     }
     // Keep the owner's format preference when restoring the data.
     formats.sort_by_key(|&(position, _, _)| position);
-    Some(Snapshot { formats: formats.into_iter().map(|(_, format, bytes)| (format, bytes)).collect() })
+    Ok(Snapshot { formats: formats.into_iter().map(|(_, format, bytes)| (format, bytes)).collect() })
 }
 
 /// Replace the clipboard with a snapshot.
@@ -756,10 +787,14 @@ mod tests {
             matches!(format, CF_TEXT | CF_DIB).then(|| vec![1, 2, 3, 4])
         }).unwrap();
         assert_eq!(saved.formats.iter().map(|(format, _)| *format).collect::<Vec<_>>(), [CF_TEXT, CF_DIB]);
-        assert!(snapshot_formats(vec![CF_UNICODETEXT], Instant::now(), |_| None).is_none());
-        assert!(snapshot_formats(vec![CF_UNICODETEXT, CF_HDROP], Instant::now(), |format| {
+        let lost = snapshot_formats(vec![CF_UNICODETEXT], Instant::now(), |_| None);
+        assert_eq!(lost.err(), Some(SnapshotError::Unreadable(CF_UNICODETEXT)));
+        let lost = snapshot_formats(vec![CF_UNICODETEXT, CF_HDROP], Instant::now(), |format| {
             (format == CF_UNICODETEXT).then(|| utf16("测试"))
-        }).is_none());
+        });
+        assert_eq!(lost.err(), Some(SnapshotError::Unreadable(CF_HDROP)));
+        let heavy = snapshot_formats(vec![CF_HDROP], Instant::now(), |_| Some(vec![0u8; SNAPSHOT_BYTES + 1]));
+        assert_eq!(heavy.err(), Some(SnapshotError::TooLarge));
     }
 
     fn utf16(text: &str) -> Vec<u8> {
@@ -819,6 +854,8 @@ mod tests {
         assert!(skipped(0xC123, "DataObjectAttributes"));
         assert!(skipped(0xC123, "InShellDragLoop"));
         assert!(skipped(0xC123, "ExcludeClipboardContentFromMonitorProcessing"));
+        // A picture copied in Firefox must not stop the clipboard from being set aside.
+        assert!(skipped(0xC123, "application/x-moz-nativeimage"));
         assert!(!skipped(0xC123, "Preferred DropEffect"));
         assert!(!skipped(0xC123, "HTML Format"));
         assert!(!skipped(CF_HDROP, ""));

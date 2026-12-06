@@ -8,8 +8,13 @@
 //! 2. File Explorer and the desktop are asked for their selected files.
 //! 3. Otherwise a copy shortcut is sent and the clipboard read, then put back.
 //!    Ctrl+C is never sent to a terminal, where it would interrupt a running
-//!    command.
+//!    command. A picture copied moments ago is taken instead and nothing is
+//!    sent: it is what the user is about to ask about, and waiting out the
+//!    shortcut would only hold the panel back.
 //! 4. With nothing selected, something copied in the last few seconds stands in.
+//!
+//! A program that answers the shortcut after the wait has run out still has
+//! its copy undone, so the clipboard ends up as it was either way.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -43,6 +48,11 @@ const WM_WAKE: u32 = WM_APP + 1;
 /// A press must last this long before its selection is read ahead of the
 /// panel. Ordinary clicks are shorter, so they cost nothing.
 const READ_AHEAD_MS: u64 = 120;
+/// A picture copied this recently is offered without first trying a copy
+/// shortcut.
+const FRESH_IMAGE_MS: u64 = 5_000;
+/// How long a copy shortcut that went unanswered is still watched.
+const LATE_COPY_MS: u64 = 1_500;
 
 pub enum Content {
     Text(String),
@@ -345,7 +355,7 @@ pub fn spawn(settings: CaptureSettings, ui: UiSender) -> CaptureHandle {
             if AddClipboardFormatListener(window).is_err() {
                 info!("capture: cannot watch the clipboard; recent copies will not be offered");
             }
-            Worker { settings, ui, window, uia: None, waiting: None, ahead: None }.run(rx);
+            Worker { settings, ui, window, uia: None, waiting: None, ahead: None, late: None }.run(rx);
         })
         .expect("spawn capture thread");
     CaptureHandle { tx, thread_id: ready_rx.recv().expect("capture thread start") }
@@ -384,6 +394,16 @@ fn pump() {
     }
 }
 
+/// The clipboard is as this program left it. Note where it stands, and heed
+/// the changes other programs make from here on.
+fn release_clipboard() {
+    OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+    // Drain any WM_CLIPBOARDUPDATE posted by our own restore while BUSY is still set.
+    pump();
+    OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+    BUSY.store(false, Ordering::Relaxed);
+}
+
 fn wait(timeout_ms: u32) {
     unsafe {
         MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -401,16 +421,32 @@ struct Worker {
     waiting: Option<(u64, WindowInfo, Pos, u64)>,
     /// The selection read ahead for a press.
     ahead: Option<(u64, Selection)>,
+    /// A copy shortcut whose answer may still arrive.
+    late: Option<Late>,
+}
+
+/// A copy shortcut that had not been answered when its wait ran out.
+struct Late {
+    snapshot: clipboard::Snapshot,
+    /// The clipboard sequence number when the shortcut was sent.
+    before: u32,
+    /// Until when an answer is still watched for, on the `now_ms` clock.
+    until: u64,
 }
 
 impl Worker {
     fn run(mut self, rx: Receiver<Msg>) {
         loop {
-            let timeout = match &self.waiting {
-                Some((_, _, _, due)) => due.saturating_sub(win::now_ms()) as u32,
+            let due = [
+                self.waiting.as_ref().map(|(_, _, _, due)| *due),
+                self.late.as_ref().map(|late| late.until),
+            ];
+            let timeout = match due.into_iter().flatten().min() {
+                Some(due) => due.saturating_sub(win::now_ms()) as u32,
                 None => INFINITE,
             };
             wait(timeout);
+            self.settle_late(false);
             while let Ok(message) = rx.try_recv() {
                 match message {
                     Msg::Press { press, target, pos } => {
@@ -423,7 +459,10 @@ impl Worker {
                     }
                     Msg::Resolve { press, target, pos } => self.resolve(press, target, pos),
                     Msg::Settings(settings) => self.settings = settings,
-                    Msg::Quit => return,
+                    Msg::Quit => {
+                        self.settle_late(true);
+                        return;
+                    }
                 }
             }
             if let Some((press, target, pos, _)) =
@@ -440,13 +479,15 @@ impl Worker {
     fn resolve(&mut self, press: u64, target: Option<WindowInfo>, pos: Option<Pos>) {
         let started = Instant::now();
         self.waiting = None;
+        // What a late answer left on the clipboard is not a copy the user made.
+        self.settle_late(false);
         let ahead = self.ahead.take().filter(|(read, _)| *read == press).map(|(_, s)| s);
-        let (selected, how) = match &target {
+        let (found, how) = match &target {
             Some(target) => self.read_selection(target, pos, ahead),
             None => (None, "no window"),
         };
-        let content = match selected {
-            Some(content) => Some((content, Origin::Selection)),
+        let content = match found {
+            Some(found) => Some(found),
             None => self.fallback_clipboard().map(|content| (content, Origin::Clipboard)),
         };
         let capture = Captured { content };
@@ -463,7 +504,7 @@ impl Worker {
         target: &WindowInfo,
         pos: Option<Pos>,
         ahead: Option<Selection>,
-    ) -> (Option<Content>, &'static str) {
+    ) -> (Option<(Content, Origin)>, &'static str) {
         let chain = focus_chain(target);
         let web = is_web_context(target, pos, &chain);
         let selection = match ahead {
@@ -471,8 +512,9 @@ impl Worker {
             None if web => Selection::Unsupported,
             None => self.selection(pos),
         };
+        let selected = |content: Content| Some((content, Origin::Selection));
         match selection {
-            Selection::Text(text) => return (Some(Content::Text(text)), "ui automation"),
+            Selection::Text(text) => return (selected(Content::Text(text)), "ui automation"),
             // The program says nothing is selected. Believe it: sending a copy
             // shortcut now could only do harm.
             Selection::Empty => return (None, "ui automation"),
@@ -483,14 +525,30 @@ impl Worker {
             if files.len() == 1
                 && let Some(image) = clipboard::load_image_file(&files[0])
             {
-                return (Some(Content::Image(image)), "shell image");
+                return (selected(Content::Image(image)), "shell image");
             }
-            return ((!files.is_empty()).then_some(Content::Files(files)), "shell");
+            return ((!files.is_empty()).then(|| Content::Files(files)).and_then(selected), "shell");
+        }
+        if let Some(picture) = self.fresh_clipboard_image() {
+            return (Some((picture, Origin::Clipboard)), "fresh clipboard image");
         }
         match chord_for(&target.exe, &chain, &self.settings) {
-            Some(chord) => (self.copy(chord), "copy shortcut"),
+            Some(chord) => (self.copy(chord).and_then(selected), "copy shortcut"),
             None => (None, "nothing safe to send"),
         }
+    }
+
+    /// A picture another program put on the clipboard moments ago, when a
+    /// picture is what the clipboard mainly holds.
+    fn fresh_clipboard_image(&self) -> Option<Content> {
+        if self.settings.recent.is_zero() {
+            return None;
+        }
+        let changed = CHANGED_AT.load(Ordering::Relaxed);
+        if !changed_within(changed, win::now_ms(), FRESH_IMAGE_MS) {
+            return None;
+        }
+        clipboard::read_clipboard_image_if_primary(self.window)
     }
 
     fn selection(&mut self, pos: Option<Pos>) -> Selection {
@@ -514,13 +572,18 @@ impl Worker {
 
     /// Send a copy shortcut, read what it produced and restore the clipboard.
     fn copy(&mut self, chord: Chord) -> Option<Content> {
+        // An earlier shortcut may have been answered in the meantime.
+        self.settle_late(true);
         if !keys::modifiers_released(Duration::from_millis(300)) {
             debug!("capture: a modifier key is still held; not sending a copy shortcut");
             return None;
         }
-        let Some(snapshot) = clipboard::snapshot(self.window) else {
-            info!("capture: the clipboard is too large to set aside; leaving it alone");
-            return None;
+        let snapshot = match clipboard::snapshot(self.window) {
+            Ok(snapshot) => snapshot,
+            Err(reason) => {
+                info!("capture: the clipboard cannot be set aside ({reason}); no copy shortcut sent");
+                return None;
+            }
         };
         BUSY.store(true, Ordering::Relaxed);
         let before = clipboard::sequence();
@@ -549,25 +612,43 @@ impl Worker {
                 self.wait_sequence_change(before, self.settings.wait)
             }
         };
-        let mut raw = None;
-        if changed {
-            // A program may empty the clipboard first and fill it a moment
-            // later.
-            let settle = Instant::now() + Duration::from_millis(60);
-            while unsafe { CountClipboardFormats() } == 0 && Instant::now() < settle {
-                wait(5);
-            }
-            raw = clipboard::read_raw(self.window, true);
-            if !clipboard::restore(self.window, &snapshot) {
+        if !changed {
+            // The program may still answer once the wait is over. Watch a
+            // little longer, so that a late copy is undone as well.
+            self.late = Some(Late { snapshot, before, until: win::now_ms() + LATE_COPY_MS });
+            return None;
+        }
+        // A program may empty the clipboard first and fill it a moment
+        // later.
+        let settle = Instant::now() + Duration::from_millis(60);
+        while unsafe { CountClipboardFormats() } == 0 && Instant::now() < settle {
+            wait(5);
+        }
+        let raw = clipboard::read_raw(self.window, true);
+        if !clipboard::restore(self.window, &snapshot) {
+            info!("capture: could not put the clipboard back");
+        }
+        release_clipboard();
+        raw.map(clipboard::RawCapture::into_content)
+    }
+
+    /// Deal with a copy shortcut that was not answered in time. If the
+    /// program has answered since, what it copied makes way for what was on
+    /// the clipboard before. `end` stops the watch even if nothing arrived.
+    fn settle_late(&mut self, end: bool) {
+        let Some(late) = self.late.take_if(|late| {
+            end || clipboard::sequence() != late.before || win::now_ms() >= late.until
+        }) else {
+            return;
+        };
+        if clipboard::sequence() != late.before {
+            if clipboard::restore(self.window, &late.snapshot) {
+                debug!("capture: a copy that arrived after the wait was undone");
+            } else {
                 info!("capture: could not put the clipboard back");
             }
         }
-        OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
-        // Drain any WM_CLIPBOARDUPDATE posted by our own restore while BUSY is still set.
-        pump();
-        OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
-        BUSY.store(false, Ordering::Relaxed);
-        raw.map(clipboard::RawCapture::into_content)
+        release_clipboard();
     }
 
     /// Fallback to the clipboard when nothing is selected: recent copies of any
@@ -604,6 +685,12 @@ fn accept_clipboard_fallback(
     now_ms
         .checked_sub(changed_at)
         .is_some_and(|elapsed| Duration::from_millis(elapsed) <= recent)
+}
+
+/// Whether the clipboard changed at most `window_ms` before `now_ms`. A
+/// clipboard that has not changed since startup counts as old.
+fn changed_within(changed_at: u64, now_ms: u64, window_ms: u64) -> bool {
+    now_ms.checked_sub(changed_at).is_some_and(|elapsed| elapsed <= window_ms)
 }
 
 /// Window classes from the focused control up to its top-level window.
@@ -829,6 +916,16 @@ mod tests {
         // Setting clipboard_recent_secs = 0 disables clipboard fallback completely.
         assert!(!accept_clipboard_fallback(ContentKind::Image, 10_000, 12_000, Duration::ZERO));
         assert!(!accept_clipboard_fallback(ContentKind::Text, 10_000, 12_000, Duration::ZERO));
+    }
+
+    #[test]
+    fn only_a_picture_copied_moments_ago_skips_the_copy_shortcut() {
+        assert!(changed_within(10_000, 10_000, FRESH_IMAGE_MS));
+        assert!(changed_within(10_000, 15_000, FRESH_IMAGE_MS));
+        assert!(!changed_within(10_000, 15_001, FRESH_IMAGE_MS));
+        // Never changed since startup, or stamped after the reading.
+        assert!(!changed_within(u64::MAX, 15_000, FRESH_IMAGE_MS));
+        assert!(!changed_within(20_000, 15_000, FRESH_IMAGE_MS));
     }
 
     #[test]
