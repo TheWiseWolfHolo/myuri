@@ -102,3 +102,10 @@ pub fn serif() -> Font {
 pub fn mono() -> Font {
     face("Anthropic Mono Web", "Noto Sans SC")
 }
+
+/// The hint shown when the pointer rests on a button that is only an icon.
+pub fn tip(
+    text: &'static str,
+) -> impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+}

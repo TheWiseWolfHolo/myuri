@@ -1232,65 +1232,7 @@ impl ChatView {
             .detach();
             return cx.notify();
         }
-        let answered = &self.messages[..self.messages.len() - 1];
-        let mut turns: Vec<Turn> = Vec::new();
-        let is_media_reply = |message: &Message| {
-            message.role == Role::Assistant
-                && (message.audio.is_some() || !message.shots.is_empty())
-                && message.text.is_empty()
-        };
-        for (index, m) in answered.iter().enumerate() {
-            if is_media_reply(m)
-                || (m.role == Role::User
-                    && answered.get(index + 1).is_some_and(is_media_reply))
-            {
-                continue;
-            }
-            // After individual message deletions, skip leading orphan assistant
-            // turns and merge consecutive plain same-role turns so strict APIs
-            // (Anthropic / Gemini) always receive alternating roles.
-            if turns.is_empty() && m.role == Role::Assistant && m.calls.is_empty() {
-                continue;
-            }
-            let calls: Vec<ToolCall> = m.calls.iter().map(|state| state.call.clone()).collect();
-            let results: Vec<ToolResult> = m
-                .calls
-                .iter()
-                .map(|state| ToolResult {
-                    id: state.call.id.clone(),
-                    name: state.call.name.clone(),
-                    text: state.result.clone(),
-                })
-                .collect();
-            if calls.is_empty()
-                && let Some(prev) = turns
-                    .last_mut()
-                    .filter(|prev| prev.role == m.role && prev.calls.is_empty() && prev.results.is_empty())
-            {
-                if !prev.text.is_empty() && !m.text.is_empty() {
-                    prev.text.push_str("\n\n");
-                }
-                prev.text.push_str(&m.text);
-                prev.pictures.extend(m.pictures.iter().cloned());
-                continue;
-            }
-            turns.push(Turn {
-                calls,
-                ..Turn {
-                    role: m.role,
-                    text: m.text.clone(),
-                    pictures: m.pictures.clone(),
-                    calls: Vec::new(),
-                    results: Vec::new(),
-                }
-            });
-            if !results.is_empty() {
-                turns.push(Turn {
-                    results,
-                    ..Turn::user("")
-                });
-            }
-        }
+        let turns = outgoing_turns(&self.messages[..self.messages.len() - 1]);
         if turns.is_empty() {
             self.drop_empty_reply();
             return cx.notify();
@@ -1371,6 +1313,10 @@ impl ChatView {
                     {
                         reply.thought_for = reply.thinking_since.map(|since| since.elapsed());
                     }
+                    // A reply with nothing in it would vanish without a word.
+                    if self.messages.last().is_some_and(Message::blank) {
+                        self.error = Some("模型什么都没返回，可以重试或换个模型".into());
+                    }
                     self.drop_empty_reply();
                     self.remember();
                     // The model asked for tools: run them, then ask again.
@@ -1391,6 +1337,8 @@ impl ChatView {
                         }
                     }
                     self.drop_empty_reply();
+                    // What arrived before the failure is kept.
+                    self.remember();
                 }
             }
         }
@@ -3786,6 +3734,7 @@ impl ChatView {
                                 };
                                 div()
                                     .id("mic")
+                                    .tooltip(theme::tip("语音输入"))
                                     .h(px(26.0))
                                     .px(px(6.0))
                                     .flex_none()
@@ -3826,6 +3775,9 @@ impl Drop for ChatView {
     fn drop(&mut self) {
         if let Some(abort) = self.abort.take() {
             abort.abort();
+            // What arrived before the window closed is kept, as with a stop.
+            self.drop_empty_reply();
+            self.remember();
         }
         if let Some(recorder) = self.recorder.take() {
             let _ = recorder.stop();
@@ -3942,7 +3894,7 @@ fn icon_button(
     color: Rgba,
     hover: Rgba,
 ) -> Stateful<Div> {
-    div()
+    let button = div()
         .id(id)
         .size(px(28.0))
         .flex_none()
@@ -3952,7 +3904,29 @@ fn icon_button(
         .justify_center()
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .child(svg().path(icon).size(px(15.0)).text_color(color))
+        .child(svg().path(icon).size(px(15.0)).text_color(color));
+    match icon_hint(icon) {
+        Some(hint) => button.tooltip(theme::tip(hint)),
+        None => button,
+    }
+}
+
+/// What a button that is only an icon does, for its tooltip.
+fn icon_hint(icon: &str) -> Option<&'static str> {
+    Some(match icon {
+        "icons/eraser.svg" => "清空上下文",
+        "icons/pin-off.svg" => "固定窗口，点别处不关闭",
+        "icons/pin.svg" => "取消固定",
+        "icons/clock.svg" => "历史",
+        "icons/x.svg" => "关闭",
+        "icons/copy.svg" => "复制",
+        "icons/check.svg" => "已复制",
+        "icons/pencil.svg" => "编辑",
+        "icons/refresh-cw.svg" => "重新生成",
+        "icons/trash.svg" => "删除",
+        "icons/audio-lines.svg" => "朗读",
+        _ => return None,
+    })
 }
 
 fn reasoning_label(level: Option<Reasoning>, switch_only: bool) -> &'static str {
@@ -4180,6 +4154,75 @@ fn voice_summary(voice: &str, api: SpeechApi, options: &speech::TtsOptions) -> S
     fields.join(" · ")
 }
 
+/// What goes to the model for the messages that come before the reply being
+/// asked for.
+fn outgoing_turns(answered: &[Message]) -> Vec<Turn> {
+    let mut turns: Vec<Turn> = Vec::new();
+    let is_media_reply = |message: &Message| {
+        message.role == Role::Assistant
+            && (message.audio.is_some() || !message.shots.is_empty())
+            && message.text.is_empty()
+    };
+    for (index, m) in answered.iter().enumerate() {
+        if is_media_reply(m)
+            || (m.role == Role::User
+                && answered.get(index + 1).is_some_and(is_media_reply))
+        {
+            continue;
+        }
+        // A reply stopped while the model was still thinking has nothing to
+        // send, and strict APIs refuse an empty turn.
+        if m.role == Role::Assistant && m.text.is_empty() && m.calls.is_empty() {
+            continue;
+        }
+        // After individual message deletions, skip leading orphan assistant
+        // turns and merge consecutive plain same-role turns so strict APIs
+        // (Anthropic / Gemini) always receive alternating roles.
+        if turns.is_empty() && m.role == Role::Assistant && m.calls.is_empty() {
+            continue;
+        }
+        let calls: Vec<ToolCall> = m.calls.iter().map(|state| state.call.clone()).collect();
+        let results: Vec<ToolResult> = m
+            .calls
+            .iter()
+            .map(|state| ToolResult {
+                id: state.call.id.clone(),
+                name: state.call.name.clone(),
+                text: state.result.clone(),
+            })
+            .collect();
+        if calls.is_empty()
+            && let Some(prev) = turns
+                .last_mut()
+                .filter(|prev| prev.role == m.role && prev.calls.is_empty() && prev.results.is_empty())
+        {
+            if !prev.text.is_empty() && !m.text.is_empty() {
+                prev.text.push_str("\n\n");
+            }
+            prev.text.push_str(&m.text);
+            prev.pictures.extend(m.pictures.iter().cloned());
+            continue;
+        }
+        turns.push(Turn {
+            calls,
+            ..Turn {
+                role: m.role,
+                text: m.text.clone(),
+                pictures: m.pictures.clone(),
+                calls: Vec::new(),
+                results: Vec::new(),
+            }
+        });
+        if !results.is_empty() {
+            turns.push(Turn {
+                results,
+                ..Turn::user("")
+            });
+        }
+    }
+    turns
+}
+
 /// The captured content as the opening user message, with decoded media headers.
 fn first_turn(content: Content) -> (Turn, Vec<Option<MediaImage>>) {
     match content {
@@ -4240,5 +4283,41 @@ mod tests {
         assert!(decoded.starts_with(b"BM"));
         let media = thumbs[0].as_ref().expect("DIB fallback should produce a renderable MediaImage");
         assert_eq!(media.dimensions(), (40, 24));
+    }
+
+    fn message(role: Role, text: &str) -> Message {
+        Message {
+            role,
+            text: text.into(),
+            pictures: Vec::new(),
+            thumbs: Vec::new(),
+            shots: Vec::new(),
+            audio: None,
+            view: None,
+            expanded: false,
+            thoughts: String::new(),
+            thinking_since: None,
+            thought_for: None,
+            thoughts_open: false,
+            calls: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_reply_that_never_got_past_thinking_is_not_sent_back() {
+        let mut stopped = message(Role::Assistant, "");
+        stopped.thoughts = "let me see".into();
+        let turns = outgoing_turns(&[
+            message(Role::User, "first"),
+            stopped,
+            message(Role::User, "second"),
+            message(Role::Assistant, "answer"),
+            message(Role::User, "third"),
+        ]);
+        let sent: Vec<_> = turns.iter().map(|turn| (turn.role, turn.text.as_str())).collect();
+        assert_eq!(
+            sent,
+            [(Role::User, "first\n\nsecond"), (Role::Assistant, "answer"), (Role::User, "third")]
+        );
     }
 }

@@ -423,6 +423,8 @@ pub struct Decoder {
     api: Api,
     buffer: Vec<u8>,
     data: String,
+    /// The body is a JSON document, not an event stream.
+    plain: bool,
     finished: bool,
     /// Tool calls that arrive in pieces, keyed by their reported index so
     /// sparse or huge indices cannot allocate unbounded memory.
@@ -441,6 +443,7 @@ impl Decoder {
             api,
             buffer: Vec::new(),
             data: String::new(),
+            plain: false,
             finished: false,
             calls: BTreeMap::new(),
             gemini_calls: 0,
@@ -490,7 +493,17 @@ impl Decoder {
     }
 
     fn line(&mut self, line: &str, events: &mut Vec<Event>) {
-        if line.is_empty() {
+        if self.plain {
+            // The document may be spread over several lines; it is whole once
+            // it reads as JSON.
+            if !self.data.is_empty() {
+                self.data.push('\n');
+            }
+            self.data.push_str(line);
+            if serde_json::from_str::<Value>(&self.data).is_ok() {
+                self.dispatch(events);
+            }
+        } else if line.is_empty() {
             self.dispatch(events);
         } else if let Some(data) = line.strip_prefix("data:") {
             if !self.data.is_empty() {
@@ -500,7 +513,8 @@ impl Decoder {
         } else if line.starts_with('{') && self.data.is_empty() {
             // Not an event stream at all: a plain JSON error body. No event
             // stream field starts with a brace.
-            self.data.push_str(line);
+            self.plain = true;
+            self.line(line, events);
         }
     }
 
@@ -622,6 +636,12 @@ impl Decoder {
             },
             // Gemini has no closing event; the stream simply ends.
             Api::Gemini => {
+                // A request the safety filter turned away has no candidates.
+                if let Some(reason) = text(&value["promptFeedback"]["blockReason"]) {
+                    self.finished = true;
+                    events.push(Event::Error(format!("Gemini 拦下了这次请求（{reason}）")));
+                    return;
+                }
                 for part in value["candidates"][0]["content"]["parts"].as_array().into_iter().flatten() {
                     if let Some(piece) = text(&part["text"]) {
                         let thought = part["thought"] == true;
@@ -746,6 +766,8 @@ pub fn error_message(value: &Value) -> Option<String> {
     let error = match value.get("error") {
         Some(error) if !error.is_null() => error,
         _ if value["type"] == "response.failed" => &value["response"]["error"],
+        // The Responses API reports a failure in mid-stream as a bare event.
+        _ if value["type"] == "error" => value,
         _ => return None,
     };
     let message = error["message"].as_str().or_else(|| error.as_str()).unwrap_or("请求失败");
@@ -988,6 +1010,21 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
         let mut decoder = Decoder::new(Api::Responses);
         let events = decoder.feed(b"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"boom\"}}}\n\n");
         assert_eq!(events, [Event::Error("boom".into())]);
+
+        let mut decoder = Decoder::new(Api::Responses);
+        let events = decoder.feed(b"data: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"overloaded\"}\n\n");
+        assert_eq!(events, [Event::Error("overloaded".into())]);
+
+        // An error body printed over several lines.
+        let mut decoder = Decoder::new(Api::Gemini);
+        let mut events = decoder.feed(b"{\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"bad key\"\n  }\n}\n");
+        events.extend(decoder.finish());
+        assert_eq!(events, [Event::Error("bad key".into())]);
+
+        // A prompt the safety filter turned away.
+        let mut decoder = Decoder::new(Api::Gemini);
+        let events = decoder.feed(b"data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n");
+        assert_eq!(events, [Event::Error("Gemini 拦下了这次请求（SAFETY）".into())]);
     }
 
     #[test]

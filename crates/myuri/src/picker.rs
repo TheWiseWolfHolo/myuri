@@ -601,6 +601,8 @@ impl Render for ModelPicker {
                         let brand = crate::brand::model(&entry.name, palette.ink)
                             .or_else(|| source.brand(palette));
                         sheet_row(("model", row), palette, row == this.picked)
+                            // Rows as wide as the list, so the marks line up at its right edge.
+                            .w_full()
                             .child(crate::brand::avatar(brand, &source.name, 15.0, palette.hairline, palette.muted))
                             .child(div().flex_1().min_w(px(0.0)).truncate().child(entry.name.clone()))
                             .when(is_default, |el| {
@@ -638,6 +640,7 @@ impl Render for ModelPicker {
                                 el.child(
                                     div()
                                         .id(("model-fav", row))
+                                        .tooltip(crate::theme::tip(if is_fav { "取消收藏" } else { "收藏" }))
                                         .size(px(22.0))
                                         .flex_none()
                                         .rounded(px(5.0))
@@ -663,6 +666,7 @@ impl Render for ModelPicker {
                                 el.child(
                                     div()
                                         .id(("model-pin", row))
+                                        .tooltip(crate::theme::tip("设为默认"))
                                         .size(px(22.0))
                                         .flex_none()
                                         .rounded(px(5.0))
