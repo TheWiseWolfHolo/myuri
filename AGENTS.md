@@ -5,17 +5,14 @@ to capture the selection and pick an assistant from a panel at the cursor.
 
 ## Layout
 
-- `crates/myuri-core`: pure logic, no Win32 and no UI. `gesture.rs` (hold
-  gesture state machine), `config.rs` (TOML schema, validation, shipped
-  defaults), `hotkey.rs`, `matching.rs` (name and pinyin filter).
-- `crates/myuri`: the application.
-  - `hook.rs`: low-level mouse hook and global hotkey thread.
-  - `capture.rs`: capture worker, using `uia.rs`, `shell.rs`, `keys.rs`,
-    `clipboard.rs`.
-  - `panel.rs`, `theme.rs`: the GPUI panel.
-  - `tray.rs`: tray icon, menu, notifications, and the control window the CLI
-    talks to. `watch.rs`: configuration hot reload. `app.rs`: wiring.
-  - `cli.rs`, `applog.rs`, `autostart.rs`, `win.rs`.
+- `crates/myuri-core`: pure logic, no Win32 and no UI (`gesture.rs`, `config.rs`,
+  `hotkey.rs`, `matching.rs`, `llm.rs`, `image.rs`, `speech.rs`, `catalog.rs`,
+  `history.rs`, `backup.rs`, `mcp.rs`, `edit.rs`, `brand.rs`).
+- `crates/myuri`: the application (`hook.rs`, `capture.rs` with `uia.rs`/
+  `shell.rs`/`keys.rs`/`clipboard.rs`, GPUI `panel.rs`/`theme.rs`/`window.rs`/
+  `settings.rs`/`traymenu.rs`, `tray.rs`, `watch.rs`, `app.rs`, `cli.rs`,
+  `applog.rs`, `autostart.rs`, `win.rs`), plus built-in catalogs under
+  `crates/myuri/assets/` (`models.json`, `lobehub.json`).
 
 ## Commands
 
@@ -25,17 +22,12 @@ cargo test --workspace      # everything
 cargo check --workspace     # compile-check the workspace
 cargo build                 # target/debug/myuri.exe
 cargo build --release       # target/release/myuri.exe
-myuri check                 # validate the configuration files
-myuri --version             # show the Cargo version
-myuri preview [text|image|files]   # show the panel in the running instance
-myuri key [--image|--speech] <id> [--delete]
-myuri image <id> <model> <prompt> [--resolution 1K|2K|4K] [--ref <image>]...
-myuri quit
+myuri help                  # full CLI list (check, preview, key, ask, image, models, mcp, settings, autostart, quit)
 ```
 
-`myuri preview` shows the panel with stand-in content and reads nothing, so it
-is safe for checking layout. The real gesture and capture paths need a person
-at the mouse; say so instead of claiming they were verified.
+`myuri preview [text|image|files]` shows the panel with stand-in content and
+reads nothing, so it is safe for checking layout. The real gesture and capture
+paths need a person at the mouse; say so instead of claiming they were verified.
 
 ## Rules
 
@@ -54,7 +46,9 @@ at the mouse; say so instead of claiming they were verified.
 - Configuration in `%APPDATA%\Myuri` includes `config.toml` and
   `assistants.toml`. Unknown keys and out-of-range values are errors. Files
   reload on save. Update the corresponding `DEFAULT_*` template when changing
-  its schema and keep the default-equality tests passing.
+  its schema and keep the default-equality tests passing. Settings edits go
+  through `myuri-core/src/edit.rs` (`toml_edit` preserves comments; reordering
+  must reset table positions).
 - Each channel type has its own file and Windows credential target prefix.
 
   | Type | File | Credential target |
@@ -73,67 +67,27 @@ at the mouse; say so instead of claiming they were verified.
   `windows` crate stays at 0.58 to match it. Dev builds use `opt-level = 1`
   because GPUI is unusable unoptimized.
 
-## Where things stand
+## Operational constraints
 
-- Done: gesture, capture, panel, tray, CLI, config hot reload, app icon
-  (`tools/make-icon.py`), provider routing (`chat.rs`), streaming over WinHTTP
-  (`net.rs`), four chat APIs in `myuri-core/src/llm.rs`, keys in the Windows
-  credential store (`myuri key`), the assistant window (`window.rs`:
-  frameless, streaming Markdown, follow-up, stop, copy, retry, model and
-  reasoning switch), the model catalog (`myuri-core/src/catalog.rs`, data from
-  models.dev, built-in copy in `assets/models.json`, `myuri models refresh`,
-  and vendor model selection in `settings/catalog_form.rs`).
-- Also done: per-provider model fetch (`myuri models fetch`), several keys
-  per provider with notes and strategies, Vertex service-account sign-in
-  (`vertex.rs`), picture generation for OpenAI, xAI, Gemini, EvoLink and
-  WaveSpeed (`myuri-core/src/image.rs`, `images.rs`, `myuri image ...`), the
-  tray menu drawn in GPUI (`traymenu.rs`), and the settings window
-  (`settings.rs`: assistants, chat, pictures, speech, general; create, rename,
-  delete, drag to reorder, search). Tray left click opens settings.
-- `Provider`, `ImageProvider` and `SpeechProvider` describe the three channel
-  types. `PickerEvent::Chosen` carries a `Purpose` together with its model
-  reference. Legacy fields on `Provider` are parsed for migration. Settings
-  edits go through `myuri-core/src/edit.rs` (toml_edit preserves comments).
-  Reordering must reset table positions.
-- The assistant window uses `ImageSpec` for generation and reference image
-  editing. It also supports direct speech synthesis, WAV and MP3 audio cards,
-  and saving or reading chat replies aloud. Speech protocol and playback live
-  in `speech.rs` in the respective crates. The model's thinking is shown above
-  its reply. `ui-state.toml` stores window state. Brand icons use
-  `myuri-core/src/brand.rs` for matching and `myuri/src/brand.rs` for downloads
-  and caching. `tools/lobehub-map.py` regenerates `assets/lobehub.json`.
-- Also done: saved conversations (`myuri-core/src/history.rs`, the history
-  page `historyview.rs`, resume through `UiMsg::Resume`), backup to a file or
-  WebDAV with keys sealed by a password (`myuri-core/src/backup.rs`,
-  `syncview.rs`), and tools: tool calls in all four dialects (`llm.rs`:
-  `Tool`, `ToolCall`, `Event::Call`, `echo` carries what a provider wants
-  handed back), MCP over stdio and HTTP plus skills (`myuri-core/src/mcp.rs`
-  for config and wording, `myuri/src/mcp.rs` for sessions and `Kit`), the tool
-  loop with confirmation in `window.rs` (`advance`, `run_call`, `decide`) and
-  the tools page `toolsview.rs`.
-- Settings pages that are views of their own (history, sync, tools) are
-  entities held by `SettingsView`; `Tab::own_page` switches the layout.
-  Windows reach the main loop with `events::post`.
-- To exercise UI without touching the user's data, run the debug build with
-  `APPDATA` pointing at a scratch folder (quit the running instance first),
-  and fake servers on localhost for providers, MCP and WebDAV.
-- The repository is public at github.com/TheWiseWolfHolo/myuri. Nothing
+- The repository is public at `github.com/TheWiseWolfHolo/myuri`. Nothing
   personal goes into commits: no provider names, keys, paths or screenshots of
-  the user's own setup. CI runs on every push. The manual Release workflow
-  runs tests and uploads the Windows ZIP as an Actions artifact. A tag push
-  matching the workspace version publishes a release. The branch
-  `local-history` holds the pre-publication history and is never pushed.
-- Only chat completions has been exercised against a real endpoint. Responses,
-  Anthropic and Gemini have unit tests only.
+  the user's own setup. CI runs on every push; the manual Release workflow runs
+  tests and uploads the Windows ZIP; a matching version tag publishes a release.
+  The branch `local-history` holds pre-publication history and is never pushed.
+- Only Chat Completions has been exercised against a real endpoint; Responses,
+  Anthropic, and Gemini have unit tests only.
 - The user runs an installed release binary outside the repository (not
   `dist/myuri.exe`). Rebuild into `target/` freely; replace the installed
   binary only after `myuri quit`, then restart it.
+- To exercise UI without touching user data, run the debug build with `APPDATA`
+  pointing at a scratch folder (quit the running instance first) and localhost
+  fake servers for providers, MCP, and WebDAV.
 - `tools/ui-probe.ps1` posts keys and clicks to Myuri's own windows and saves
-  screenshots to `target/`; `-Drag x1,y1,x2,y2` drags. Coordinates are
-  physical pixels. It pops windows up on the user's screen: say so before
-  using it, and close what it opened.
-- Exec commands longer than about 8000 characters are cut off on this machine:
-  write long patch scripts to a file and run that.
+  screenshots to `target/` (`-Drag x1,y1,x2,y2` in physical pixels). It pops
+  windows on the user's screen: say so before using it, and close what it opened.
+- Shell commands or heredocs longer than ~8 KB can be truncated on this machine:
+  use the file tool or save a temporary patch script under `target/` and delete
+  it after use.
 
 ## GPUI notes (gpui-kit 0.10.0)
 
@@ -141,7 +95,9 @@ at the mouse; say so instead of claiming they were verified.
   Call `gpui_kit::init(cx)` once before using any component, and open windows
   that contain components with `gpui_kit::open_window`, which wraps the view
   in the `Root` the components need. The panel uses plain `cx.open_window`
-  because it has no components.
+  because it has no components. Settings pages with their own views (history,
+  sync, tools) are entities held by `SettingsView` (`Tab::own_page`), and
+  windows reach the main loop via `events::post`.
 - Streaming Markdown: `cx.new(|cx| TextViewState::markdown("", cx))`, then
   `state.update(cx, |s, cx| s.push_str(chunk, cx))`; render with
   `TextView::new(&state)` from `component::text`. Math is parsed but not
@@ -157,6 +113,3 @@ at the mouse; say so instead of claiming they were verified.
   from `raw_window_handle::HasWindowHandle` on `Window`.
 - Font families on this machine: `Anthropic Sans Text`, `Anthropic Serif Text`,
   `Anthropic Mono Web`, `Noto Sans SC`, `Noto Serif SC`.
-- Shell heredocs longer than about 10 KB get cut off in this environment:
-  write large files with the file tool, or a patch script saved under
-  `target/` and deleted after use.
