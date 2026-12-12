@@ -519,7 +519,7 @@ impl State {
             return None;
         };
         if !self.settings.allow_capture || target.rule.deny_read || self.settings.exclude.contains(&target.exe)
-            || (self.settings.skip_fullscreen && target.exe != "explorer.exe" && win::is_fullscreen(hwnd))
+            || (self.settings.skip_fullscreen && target.exe != "explorer.exe" && win::is_fullscreen(&target))
         {
             self.capture.finish_session();
             return None;

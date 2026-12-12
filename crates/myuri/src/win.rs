@@ -20,7 +20,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     ES_PASSWORD, GWL_STYLE, GUITHREADINFO, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
     GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsZoomed, WindowFromPoint, CURSORINFO, GA_ROOT,
+    GetWindowThreadProcessId, IsZoomed, WindowFromPoint, CURSORINFO, GA_ROOT, WS_POPUP, WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -324,7 +324,7 @@ pub fn keyboard_anchor(hwnd: HWND) -> Pos {
                 return Pos::new(point.x, point.y);
             }
         }
-        if let Some(mut area) = monitor_rect(monitor) {
+        if let Some(mut area) = monitor_info(monitor).map(|info| info.rcMonitor) {
             let mut rect = RECT::default();
             if GetWindowRect(hwnd, &mut rect).is_ok() {
                 area.left = area.left.max(rect.left);
@@ -371,7 +371,8 @@ unsafe fn integrity_level(process: HANDLE) -> Option<u32> {
 /// A window that spans its whole monitor without being maximized: a game, a
 /// video or a presentation. Maximized windows also span the monitor when the
 /// taskbar auto-hides, which is why `IsZoomed` matters.
-pub fn is_fullscreen(hwnd: HWND) -> bool {
+pub fn is_fullscreen(target: &WindowInfo) -> bool {
+    let hwnd = target.handle();
     unsafe {
         if IsZoomed(hwnd).as_bool() {
             return false;
@@ -380,24 +381,42 @@ pub fn is_fullscreen(hwnd: HWND) -> bool {
         if GetWindowRect(hwnd, &mut rect).is_err() {
             return false;
         }
-        let monitor = monitor_rect(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
-        monitor.is_some_and(|m| {
-            rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
-        })
+        let Some(info) = monitor_info(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) else {
+            return false;
+        };
+        fullscreen_surface(rect, &info, &target.exe, &target.class, || GetWindowLongW(hwnd, GWL_STYLE) as u32)
     }
 }
 
-fn monitor_rect(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> Option<RECT> {
+fn fullscreen_surface(
+    rect: RECT,
+    info: &MONITORINFO,
+    exe: &str,
+    class: &str,
+    style: impl FnOnce() -> u32,
+) -> bool {
+    let m = info.rcMonitor;
+    if rect.left > m.left || rect.top > m.top || rect.right < m.right || rect.bottom < m.bottom {
+        return false;
+    }
+    // Codex can fill the work area without WS_MAXIMIZE on a display with
+    // no reserved taskbar space. Only inspect the style for this candidate.
+    if rect == info.rcWork && matches!(exe, "chatgpt.exe" | "codex.exe") && class == "Chrome_WidgetWin_1" {
+        return style() & (WS_THICKFRAME.0 | WS_POPUP.0) != WS_THICKFRAME.0;
+    }
+    true
+}
+
+fn monitor_info(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> Option<MONITORINFO> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    unsafe { GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info.rcMonitor) }
+    unsafe { GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info) }
 }
 
 /// Work area (monitor minus taskbar) of the monitor nearest to `pos`.
 pub fn work_area_at(pos: Pos) -> Option<RECT> {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: pos.x, y: pos.y }, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info.rcWork)
+        monitor_info(monitor).map(|info| info.rcWork)
     }
 }
 
@@ -459,6 +478,24 @@ pub fn message_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_filling_the_work_area_is_not_a_fullscreen_presentation() {
+        let screen = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+        let mut info = MONITORINFO { rcMonitor: screen, rcWork: screen, ..Default::default() };
+        let class = "Chrome_WidgetWin_1";
+        let frame = WS_THICKFRAME.0;
+        for exe in ["chatgpt.exe", "codex.exe"] {
+            assert!(!fullscreen_surface(screen, &info, exe, class, || frame));
+            assert!(fullscreen_surface(screen, &info, exe, class, || 0));
+            assert!(fullscreen_surface(screen, &info, exe, class, || frame | WS_POPUP.0));
+        }
+        assert!(fullscreen_surface(screen, &info, "chrome.exe", class, || frame));
+        assert!(fullscreen_surface(screen, &info, "codex.exe", "Other", || frame));
+        info.rcWork.bottom -= 48;
+        assert!(fullscreen_surface(screen, &info, "chatgpt.exe", class, || frame));
+        assert!(!fullscreen_surface(info.rcWork, &info, "chatgpt.exe", class, || frame));
+    }
 
     #[test]
     fn clean_shell_path_strips_verbatim_prefixes_and_preserves_spaces() {
