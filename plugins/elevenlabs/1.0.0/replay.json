@@ -1,0 +1,15 @@
+{
+  "controls": [
+    "pcm_24000",
+    "eleven_multilingual_v2",
+    "scribe_v1"
+  ],
+  "kind": "speech",
+  "model": "test-voice",
+  "path": "/text-to-speech/v1?output_format=pcm_24000",
+  "upload": "/speech-to-text",
+  "reply": {
+    "text": "离线回放"
+  },
+  "text": "离线回放"
+}

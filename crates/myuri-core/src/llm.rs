@@ -405,13 +405,54 @@ pub fn build(api: Api, base_url: &str, key: &str, chat: &ChatRequest) -> HttpReq
     HttpRequest { url: format!("{base}{path}"), headers, body }
 }
 
+/// Only report whitelisted scalar controls from the final wire body. Never
+/// inspect prompts, tool arguments, HTTP headers or provider-specific metadata.
+pub fn request_summary(body: &Value) -> String {
+    let generation = &body["generationConfig"];
+    let thinking = &generation["thinkingConfig"];
+    let template = &body["chat_template_kwargs"];
+    let budget = thinking["thinkingBudget"].as_i64()
+        .or_else(|| body["thinking"]["budget_tokens"].as_i64())
+        .or_else(|| template["reasoning_budget"].as_i64());
+    let effort = [&body["reasoning_effort"], &body["reasoning"]["effort"], &thinking["thinkingLevel"]]
+        .into_iter().find_map(Value::as_str);
+    let enabled = [&body["enable_thinking"], &body["thinking"]["enabled"], &template["enable_thinking"],
+        &template["thinking"], &body["reasoning"]["enabled"]].into_iter().find_map(Value::as_bool);
+    let mut parts = vec![match (budget, effort) {
+        (Some(0), _) | (_, Some("none")) => "思考关闭".to_owned(),
+        (Some(-1), _) => "动态思考预算".to_owned(),
+        (Some(n), _) => format!("思考预算 {n}"),
+        (_, Some(e @ ("minimal" | "low" | "medium" | "high" | "xhigh" | "max"))) => format!("思考 {e}"),
+        (_, Some(e @ ("instant" | "default" | "ultra"))) => format!("思考 {e}"),
+        (_, Some(_)) => "自定义思考档位".to_owned(),
+        _ if body.get("reasoning_effort") == Some(&Value::Null) => "思考参数 null".to_owned(),
+        _ if enabled == Some(true) || body["thinking"]["type"] == "enabled" => "思考开启".to_owned(),
+        _ if enabled == Some(false) || body["thinking"]["type"] == "disabled" => "思考关闭".to_owned(),
+        _ => "未指定思考".to_owned(),
+    }];
+    parts.push(body["temperature"].as_number().or_else(|| generation["temperature"].as_number())
+        .map_or_else(|| "未发送温度".to_owned(), |v| format!("温度 {v}")));
+    if let Some(n) = body["max_tokens"].as_u64().or_else(|| generation["maxOutputTokens"].as_u64())
+        .or_else(|| body["max_output_tokens"].as_u64()).or_else(|| body["max_completion_tokens"].as_u64()) {
+        parts.push(format!("输出上限 {n}"));
+    }
+    if body["store"].as_bool() == Some(false) {
+        parts.push("store=false".into());
+    }
+    parts.join(" · ")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// Local, precedes network I/O. This is neither acceptance nor server usage.
+    Dispatch(String),
     Text(String),
     /// The model's thinking, where the provider shares it.
     Reasoning(String),
     /// The model asks for a tool. Complete when it is reported.
     Call(ToolCall),
+    /// Cumulative provider-reported values. A missing field is unknown.
+    Usage { input: Option<u64>, output: Option<u64>, cached: Option<u64>, cache_write: Option<u64>, thinking: Option<u64>, model: Option<String> },
     /// The reply is complete.
     Done,
     Error(String),
@@ -426,6 +467,8 @@ pub struct Decoder {
     /// The body is a JSON document, not an event stream.
     plain: bool,
     finished: bool,
+    reason: Option<String>,
+    received: usize,
     /// Tool calls that arrive in pieces, keyed by their reported index so
     /// sparse or huge indices cannot allocate unbounded memory.
     calls: BTreeMap<usize, ToolCall>,
@@ -435,6 +478,7 @@ pub struct Decoder {
     echo: Vec<Value>,
     /// The Anthropic content block being received, if it is one to keep.
     block: Option<Value>,
+    block_index:Option<u64>,
 }
 
 impl Decoder {
@@ -445,19 +489,71 @@ impl Decoder {
             data: String::new(),
             plain: false,
             finished: false,
+            reason: None,
+            received: 0,
             calls: BTreeMap::new(),
             gemini_calls: 0,
             echo: Vec::new(),
             block: None,
+            block_index:None,
         }
     }
 
-    /// Report the calls assembled so far, in ascending index order.
-    fn flush_calls(&mut self, events: &mut Vec<Event>) {
-        for (_, call) in std::mem::take(&mut self.calls) {
-            if !call.name.is_empty() {
-                events.push(Event::Call(call));
+    fn fail(&mut self, why: &str, events: &mut Vec<Event>) {
+        if !self.finished {
+            self.finished = true;
+            self.calls.clear();
+            events.push(Event::Error(why.into()));
+        }
+    }
+
+    fn complete(&mut self, events: &mut Vec<Event>) {
+        if self.finished { return; }
+        let calls = !self.calls.is_empty();
+        let valid = match self.api {
+            Api::ChatCompletions => matches!((self.reason.as_deref(), calls),
+                (Some("tool_calls"), true) | (Some("stop") | None, false)),
+            Api::Anthropic => self.block.is_none() && self.block_index.is_none() && matches!((self.reason.as_deref(), calls),
+                (Some("tool_use"), true) | (Some("end_turn" | "stop_sequence") | None, false)),
+            Api::Responses => self.reason.as_deref() == Some("completed"),
+            Api::Gemini => self.reason.as_deref() == Some("STOP"),
+        };
+        if !valid {
+            let reason = self.reason.as_deref().unwrap_or("缺少完成标记");
+            self.fail(&format!("回答未正常完成（{reason}），已保留收到的部分，未执行工具"), events);
+            return;
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for call in self.calls.values() {
+            if call.name.is_empty() || call.id.is_empty() || !ids.insert(call.id.as_str())
+                || !serde_json::from_str::<Value>(&call.arguments).is_ok_and(|v| v.is_object()) {
+                self.fail("工具调用标识或参数不完整，未执行工具", events);
+                return;
             }
+        }
+        self.finished = true;
+        events.extend(std::mem::take(&mut self.calls).into_values().map(Event::Call));
+        events.push(Event::Done);
+    }
+
+    fn usage(&self, value: &Value, events: &mut Vec<Event>) {
+        let root = match self.api {
+            Api::Responses => &value["response"],
+            Api::Anthropic if value["type"] == "message_start" => &value["message"],
+            _ => value,
+        };
+        let usage = if self.api == Api::Gemini { &root["usageMetadata"] } else { &root["usage"] };
+        let input = ["input_tokens","prompt_tokens","promptTokenCount"].iter().find_map(|k| usage[*k].as_u64());
+        let output = ["output_tokens","completion_tokens","candidatesTokenCount"].iter().find_map(|k| usage[*k].as_u64());
+        let cached = usage["input_tokens_details"]["cached_tokens"].as_u64()
+            .or_else(|| usage["prompt_tokens_details"]["cached_tokens"].as_u64())
+            .or_else(|| usage["cache_read_input_tokens"].as_u64())
+            .or_else(|| usage["cachedContentTokenCount"].as_u64());
+        let cache_write = usage["cache_creation_input_tokens"].as_u64();
+        let thinking = usage["thoughtsTokenCount"].as_u64();
+        let model = root["model"].as_str().or_else(||root["modelVersion"].as_str()).map(str::to_string);
+        if input.is_some() || output.is_some() || cached.is_some() || model.is_some() || cache_write.is_some() || thinking.is_some() {
+            events.push(Event::Usage { input, output, cached, cache_write, thinking, model });
         }
     }
 
@@ -466,28 +562,41 @@ impl Decoder {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
-        self.buffer.extend_from_slice(bytes);
         let mut events = Vec::new();
-        while let Some(end) = self.buffer.iter().position(|&byte| byte == b'\n') {
-            let line: Vec<u8> = self.buffer.drain(..=end).collect();
-            let line = String::from_utf8_lossy(&line);
-            self.line(line.trim_end_matches(['\r', '\n']), &mut events);
+        if self.finished { return events; }
+        self.received = self.received.saturating_add(bytes.len());
+        if self.received > 64 * 1024 * 1024 {
+            self.fail("响应超过 64 MiB，已停止接收", &mut events);
+            return events;
+        }
+        for line in bytes.split_inclusive(|b| *b == b'\n') {
+            self.buffer.extend_from_slice(line);
+            if self.buffer.len() + self.data.len() > 8 * 1024 * 1024 {
+                self.fail("单条流事件超过 8 MiB", &mut events);
+                break;
+            }
+            if line.last() != Some(&b'\n') { break; }
+            let mut bytes = std::mem::take(&mut self.buffer);
+            match std::str::from_utf8(&bytes) {
+                Ok(line) => self.line(line.trim_end_matches(['\r','\n']), &mut events),
+                Err(_) => self.fail("流包含损坏的 UTF-8 文本", &mut events),
+            }
+            bytes.clear();
+            self.buffer = bytes;
+            if self.finished { break; }
         }
         events
     }
 
-    /// The connection closed. Reports a reply that ended without saying so.
     pub fn finish(&mut self) -> Vec<Event> {
-        let mut events = Vec::new();
-        if !self.buffer.is_empty() {
-            let rest = String::from_utf8_lossy(&std::mem::take(&mut self.buffer)).into_owned();
-            self.line(rest.trim_end_matches(['\r', '\n']), &mut events);
-        }
-        self.dispatch(&mut events);
+        if self.finished { return Vec::new(); }
+        let mut events = self.feed(b"\n\n");
         if !self.finished {
-            self.finished = true;
-            self.flush_calls(&mut events);
-            events.push(Event::Done);
+            if matches!(self.api,Api::Gemini | Api::ChatCompletions) && self.reason.is_some() {
+                self.complete(&mut events);
+            } else {
+                self.fail("连接已结束，但未收到完成标记，已保留部分回答", &mut events);
+            }
         }
         events
     }
@@ -524,12 +633,15 @@ impl Decoder {
             return;
         }
         if data.trim() == "[DONE]" {
-            self.finished = true;
-            self.flush_calls(events);
-            events.push(Event::Done);
+            if self.api == Api::ChatCompletions { self.complete(events); }
+            else { self.fail("未收到协议完成事件",events); }
             return;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&data) else { return };
+        let Ok(value) = serde_json::from_str::<Value>(&data) else {
+            self.fail("响应数据不完整，已停止解析", events);
+            return;
+        };
+        self.usage(&value, events);
         if let Some(message) = error_message(&value) {
             self.finished = true;
             events.push(Event::Error(message));
@@ -558,8 +670,8 @@ impl Decoder {
                         call.arguments.push_str(more);
                     }
                 }
-                if !value["choices"][0]["finish_reason"].is_null() {
-                    self.flush_calls(events);
+                if let Some(reason) = text(&value["choices"][0]["finish_reason"]) {
+                    self.reason = Some(reason);
                 }
             }
             Api::Responses => match value["type"].as_str().unwrap_or_default() {
@@ -573,27 +685,33 @@ impl Decoder {
                         "reasoning" => self.echo.push(item.clone()),
                         "function_call" => {
                             self.echo.push(item.clone());
-                            events.push(Event::Call(ToolCall {
+                            let echo = self.take_echo();
+                            self.calls.insert(self.calls.len(), ToolCall {
                                 id: item["call_id"].as_str().unwrap_or_default().to_string(),
                                 name: item["name"].as_str().unwrap_or_default().to_string(),
-                                arguments: item["arguments"].as_str().unwrap_or("{}").to_string(),
-                                echo: self.take_echo(),
-                            }));
+                                arguments: item["arguments"].as_str().unwrap_or_default().to_string(),
+                                echo,
+                            });
                         }
                         _ => {}
                     }
                 }
-                "response.completed" | "response.incomplete" => {
-                    self.finished = true;
-                    events.push(Event::Done);
+                "response.completed" => { self.reason = Some("completed".into()); self.complete(events); }
+                "response.incomplete" | "response.cancelled" | "response.failed" => {
+                    let why = value["response"]["incomplete_details"]["reason"].as_str().unwrap_or("请求未完成");
+                    self.fail(&format!("回答中断（{why}），仅保留已收到部分"),events);
                 }
                 _ => {}
             },
             Api::Anthropic => match value["type"].as_str().unwrap_or_default() {
                 "content_block_start" => {
+                    if self.block.is_some() || self.block_index.is_some(){
+                        self.fail("尚未收到上一内容块的结束事件",events);return
+                    }
+                    self.block_index=value["index"].as_u64();
                     let block = &value["content_block"];
                     self.block = match block["type"].as_str().unwrap_or_default() {
-                        "tool_use" => Some(json!({ "type": "tool_use", "id": block["id"], "name": block["name"], "json": "" })),
+                        "tool_use" => Some(json!({ "type": "tool_use", "id": block["id"], "name": block["name"], "input":block["input"], "json": "" })),
                         "thinking" => Some(json!({ "type": "thinking", "thinking": "", "signature": "" })),
                         // Thinking the provider hides still has to be handed back.
                         "redacted_thinking" => {
@@ -602,6 +720,9 @@ impl Decoder {
                         }
                         _ => None,
                     };
+                }
+                "content_block_delta"|"content_block_stop" if self.block_index!=value["index"].as_u64() && (self.block.is_some() || self.block_index.is_some())=>{
+                    self.fail("内容块序号不匹配，未执行工具",events);
                 }
                 "content_block_delta" => {
                     let delta = &value["delta"];
@@ -615,23 +736,31 @@ impl Decoder {
                         }
                     }
                 }
-                "content_block_stop" => match self.block.take() {
+                "content_block_stop" => {self.block_index=None; match self.block.take() {
                     Some(block) if block["type"] == "tool_use" => {
+                        let echo = self.take_echo();
                         let written = block["json"].as_str().unwrap_or_default();
-                        events.push(Event::Call(ToolCall {
+                        if !block["input"].is_null() && !block["input"].is_object() ||
+                            !written.is_empty() && block["input"].as_object().is_some_and(|args|!args.is_empty()){
+                            self.fail("工具参数重复或格式错误，未执行",events);return
+                        }
+                        let arguments=if !written.is_empty(){written.to_string()}else if block["input"].is_object(){
+                            block["input"].to_string()
+                        }else{self.fail("缺少工具参数，未执行",events);return};
+                        self.calls.insert(self.calls.len(), ToolCall {
                             id: block["id"].as_str().unwrap_or_default().to_string(),
                             name: block["name"].as_str().unwrap_or_default().to_string(),
-                            arguments: if written.is_empty() { "{}".into() } else { written.to_string() },
-                            echo: self.take_echo(),
-                        }));
+                            arguments,
+                            echo,
+                        });
                     }
                     Some(block) => self.echo.push(block),
                     None => {}
-                },
-                "message_stop" => {
-                    self.finished = true;
-                    events.push(Event::Done);
+                }},
+                "message_delta" => {
+                    if let Some(reason) = text(&value["delta"]["stop_reason"]) { self.reason = Some(reason); }
                 }
+                "message_stop" => self.complete(events),
                 _ => {}
             },
             // Gemini has no closing event; the stream simply ends.
@@ -650,13 +779,16 @@ impl Decoder {
                     if part["functionCall"].is_object() {
                         // Gemini gives calls no id; number them.
                         self.gemini_calls += 1;
-                        events.push(Event::Call(ToolCall {
+                        self.calls.insert(self.calls.len(), ToolCall {
                             id: format!("call_{}", self.gemini_calls),
                             name: part["functionCall"]["name"].as_str().unwrap_or_default().to_string(),
                             arguments: part["functionCall"]["args"].to_string(),
                             echo: part["thoughtSignature"].as_str().map(str::to_string),
-                        }));
+                        });
                     }
+                }
+                if let Some(reason) = text(&value["candidates"][0]["finishReason"]) {
+                    self.reason = Some(reason);
                 }
             }
         }
@@ -746,8 +878,19 @@ pub(crate) fn url_encode(text: &str) -> String {
     out
 }
 
+/// Older installations may have copied a Vertex account into an API-key
+/// channel. Leave the stored record intact and never split it into tokens.
+pub fn is_service_account(stored: &str) -> bool {
+    let text = stored.trim_start().trim_start_matches('\u{feff}').trim_start();
+    text.starts_with('{') && (
+        text.contains("\"private_key\"") || text.contains("\"service_account\"")
+        || serde_json::from_str::<Value>(text).is_ok_and(|account|
+            account.get("private_key").is_some() || account["type"] == "service_account"))
+}
+
 /// Every key in a stored field: several are separated by commas.
 pub fn split_keys(stored: &str) -> Vec<&str> {
+    if is_service_account(stored) { return Vec::new(); }
     stored.split([',', '，']).map(str::trim).filter(|key| !key.is_empty()).collect()
 }
 
@@ -758,6 +901,7 @@ pub fn another_key_may_work(status: u16) -> bool {
 }
 
 pub fn first_key(stored: &str) -> &str {
+    if is_service_account(stored) { return ""; }
     stored.split([',', '，']).map(str::trim).find(|key| !key.is_empty()).unwrap_or("")
 }
 
@@ -800,6 +944,19 @@ pub fn describe_failure(status: u16, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receipt_describes_only_controls_on_the_wire() {
+        let body = json!({
+            "messages":[{"content":"private text"}],"metadata":{"key":"secret"},
+            "reasoning":{"effort":"high"},"max_output_tokens":6000,"store":false
+        });
+        assert_eq!(request_summary(&body), "思考 high · 未发送温度 · 输出上限 6000 · store=false");
+        assert_eq!(request_summary(&json!({"generationConfig":{
+            "temperature":0.15, "thinkingConfig":{"thinkingBudget":750}
+        }})), "思考预算 750 · 温度 0.15");
+        assert_eq!(request_summary(&json!({"reasoning_effort":"untrusted"})), "自定义思考档位 · 未发送温度");
+    }
 
     fn chat<'a>(turns: &'a [Turn]) -> ChatRequest<'a> {
         ChatRequest { model: "m", system: "be brief", turns, reasoning: None, temperature: None, info: None, tools: &[] }
@@ -1028,11 +1185,40 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
     }
 
     #[test]
-    fn a_stream_that_just_ends_is_still_done() {
+    fn eof_without_completion_keeps_partial_text_and_reports_interruption() {
         let mut decoder = Decoder::new(Api::ChatCompletions);
         let mut events = decoder.feed(b"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}");
         events.extend(decoder.finish());
-        assert_eq!(events, [Event::Text("x".into()), Event::Done]);
+        assert!(matches!(events.as_slice(), [Event::Text(x), Event::Error(reason)] if x == "x" && reason.contains("未收到完成标记")));
+    }
+
+    #[test]
+    fn complete_anthropic_parameters_are_not_discarded(){
+        let stream=r#"data: {"type":"content_block_start","index":4,"content_block":{"type":"tool_use","id":"id","name":"pick","input":{"n":3}}}
+
+data: {"type":"content_block_stop","index":4}
+
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+
+data: {"type":"message_stop"}
+
+"#;
+        let answer=calls(Api::Anthropic,stream.as_bytes());
+        assert!(matches!(answer.as_slice(),[Event::Call(call),Event::Done] if call.arguments==r#"{"n":3}"#));
+        let other=stream.replace(r#""content_block_stop","index":4"#,r#""content_block_stop","index":5"#);
+        assert!(matches!(calls(Api::Anthropic,other.as_bytes()).as_slice(),[Event::Error(_)]));
+    }
+
+    #[test]
+    fn interrupted_tools_cannot_escape() {
+        for (api,line) in [
+            (Api::ChatCompletions, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"x","arguments":"{"}}]},"finish_reason":"length"}]}"#),
+            (Api::Responses,r#"{"type":"response.incomplete"}"#),
+            (Api::Anthropic,r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#),
+            (Api::Gemini,r#"{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"functionCall":{"name":"f","args":{}}}]}}]}"#),
+        ] {
+            assert!(matches!(calls(api,format!("data: {line}\n\n").as_bytes()).as_slice(),[Event::Error(_)]));
+        }
     }
 
     #[test]
@@ -1093,6 +1279,15 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
         assert_eq!(parse_models(r#"{"error":{"message":"bad key"}}"#), Err("bad key".into()));
         assert!(parse_models("<html>").is_err());
         assert!(parse_models(r#"{"ok":true}"#).is_err());
+    }
+
+    #[test]
+    fn service_account_json_is_not_a_comma_separated_keyring() {
+        let account = r#"{"type":"service_account","client_email":"example","private_key":"fixture"}"#;
+        assert!(split_keys(account).is_empty());
+        assert_eq!(first_key(account), "");
+        assert!(split_keys(&format!(" \u{feff}{account}")).is_empty());
+        assert_eq!(split_keys("first, second"), vec!["first", "second"]);
     }
 
     #[test]
@@ -1211,7 +1406,7 @@ data: {\"type\":\"content_block_stop\"}\n\n\
 data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"f\"}}\n\n\
 data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"a\\\":\"}}\n\n\
 data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"1}\"}}\n\n\
-data: {\"type\":\"content_block_stop\"}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+data: {\"type\":\"content_block_stop\"}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
         );
         assert_eq!(events[0], Event::Reasoning("hm".into()));
         let Event::Call(call) = &events[1] else { panic!("{events:?}") };
@@ -1221,7 +1416,7 @@ data: {\"type\":\"content_block_stop\"}\n\ndata: {\"type\":\"message_stop\"}\n\n
 
         let events = calls(
             Api::Gemini,
-            b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"sig\"}]}}]}\n\n",
+            b"data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"sig\"}]}}]}\n\n",
         );
         let expected = ToolCall { id: "call_1".into(), name: "f".into(), arguments: "{\"a\":1}".into(), echo: Some("sig".into()) };
         assert_eq!(events, [Event::Call(expected), Event::Done]);
@@ -1250,7 +1445,7 @@ data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [
         // Multiple Gemini calls still receive sequential call_1, call_2 ids.
         let events = calls(
             Api::Gemini,
-            b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"a\",\"args\":{}}},{\"functionCall\":{\"name\":\"b\",\"args\":{}}}]}}]}\n\n",
+            b"data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"a\",\"args\":{}}},{\"functionCall\":{\"name\":\"b\",\"args\":{}}}]}}]}\n\n",
         );
         assert_eq!(
             events,

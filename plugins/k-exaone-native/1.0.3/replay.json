@@ -1,0 +1,120 @@
+{
+  "kind": "chat",
+  "controls": [
+    "k-exaone_v2.5"
+  ],
+  "cases": [
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "default",
+      "expected": {
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    },
+    {
+      "model": "k-exaone_v2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "chat_template_kwargs": {
+          "preserve_thinking": true
+        }
+      }
+    }
+  ]
+}

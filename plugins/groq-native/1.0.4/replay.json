@@ -1,0 +1,548 @@
+{
+  "kind": "chat",
+  "controls": [
+    "openai/gpt-oss-120b"
+  ],
+  "cases": [
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "expected": {
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "none",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "minimal",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "low",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "medium",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "high",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "xhigh",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "max",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "expected": {
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "none",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "minimal",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "low",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "medium",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "high",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "xhigh",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "max",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "expected": {
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "none",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "minimal",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "low",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "medium",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "high",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "xhigh",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "max",
+      "expected": {
+        "include_reasoning": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "include_reasoning": true
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "default",
+      "expected": {
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "none",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "low",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "high",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "max",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "default",
+      "expected": {
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "none",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "low",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "high",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "max",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "default"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "qwen/qwen3-32b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "default",
+      "expected": {
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "none",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "low",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "medium",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "high",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "max",
+      "expected": {
+        "reasoning_format": "parsed",
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_format": "parsed"
+      }
+    },
+    {
+      "model": "meta-models/muse-spark-open",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "reasoning_format": "parsed"
+      }
+    }
+  ]
+}

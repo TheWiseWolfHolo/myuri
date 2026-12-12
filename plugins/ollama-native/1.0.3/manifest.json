@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "id": "ollama-native",
+  "version": "1.0.3",
+  "name": "Ollama Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "gpt-oss:120b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "gpt-oss:20b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "gemma4:31b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true
+    },
+    "nemotron-3-nano:30b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true
+    },
+    "nemotron-3-super": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true
+    },
+    "nemotron-3-ultra": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "gpt-oss:120b"
+  }
+}

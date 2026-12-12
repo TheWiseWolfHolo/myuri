@@ -1,0 +1,242 @@
+{
+  "kind": "chat",
+  "controls": [
+    "mercury-3"
+  ],
+  "cases": [
+    {
+      "model": "mercury-3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "mercury-3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.5
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "mercury-3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.5
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "mercury-2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "mercury-2",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "instant"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.5
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "mercury-2",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    }
+  ]
+}

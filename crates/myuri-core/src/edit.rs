@@ -1,6 +1,9 @@
 //! Changing single values in the configuration files while leaving the rest
 //! of the text, comments included, as the user wrote it.
 
+mod publish;
+pub mod references;
+pub use publish::{Change, ProfileEdit, publish};
 use toml_edit::{DocumentMut, Item, value};
 
 /// A new value for a key. `Absent` removes the key.
@@ -12,6 +15,7 @@ pub enum Field {
     Float(f64),
     /// A list written one item per line. Empty removes the key.
     List(Vec<String>),
+    ExplicitList(Vec<String>),
     /// An array of inline tables, one row per entry, e.g.
     /// `keys = [ { note = "a" }, { enabled = false } ]`. Empty removes the key.
     Table(Vec<Vec<(&'static str, Field)>>),
@@ -47,7 +51,8 @@ impl Field {
                 Some(Item::Value(text.parse().expect("formatted TOML float")))
             }
             Self::List(items) if items.is_empty() => None,
-            Self::List(items) => {
+            Self::ExplicitList(items) if items.is_empty()=>Some(value(toml_edit::Array::new())),
+            Self::List(items) | Self::ExplicitList(items) => {
                 let mut array = toml_edit::Array::new();
                 for item in items {
                     array.push_formatted(toml_edit::Value::from(item.as_str()).decorated("\n  ", ""));
@@ -125,6 +130,23 @@ pub fn set_entry(
         put(table, key, field);
     }
     Ok(document.to_string())
+}
+
+/// Update only the changed window fields. Both inline and nested TOML tables
+/// retain the existing comments and field order.
+pub fn set_window(source:&str, name:&str, previous:&crate::config::WindowPrefs, next:&crate::config::WindowPrefs) -> Result<String,String> {
+    if previous == next { return Ok(source.to_owned()); }
+    let mut doc = parse(source)?;
+    let assistant = doc.get_mut("assistant").and_then(Item::as_array_of_tables_mut)
+        .and_then(|items| items.iter_mut().find(|a| a.get("name").and_then(Item::as_str)==Some(name)))
+        .ok_or("未找到该助手")?;
+    if !assistant.contains_key("window") { assistant.insert("window",value(toml_edit::InlineTable::new())); }
+    let window = assistant.get_mut("window").and_then(Item::as_table_like_mut).ok_or("窗口设置格式不正确")?;
+    if previous.width != next.width { put(window,"width",&Field::Number(next.width.into())); }
+    if previous.height != next.height { put(window,"height",&Field::Number(next.height.into())); }
+    if previous.pinned != next.pinned { put(window,"pinned",&Field::Flag(next.pinned)); }
+    if previous.close_on_blur != next.close_on_blur { put(window,"close_on_blur",&Field::Flag(next.close_on_blur)); }
+    Ok(doc.to_string())
 }
 
 /// Put the `[[array]]` entries in a new order: `order` lists their current
@@ -368,6 +390,18 @@ pub fn set_setting(source: &str, table: &str, key: &str, field: Field) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_initial_size_preserves_other_window_options_and_comments() {
+        for table in ["window = { pinned = false } # keep", "[assistant.window]\npinned=false # keep"] {
+            let source = format!("[[assistant]]\nname='First'\n{table}\n");
+            let before = crate::config::parse_assistants(&source).unwrap().remove(0).window;
+            let next = crate::config::WindowPrefs {width:700,close_on_blur:false,..before.clone()};
+            let edited = set_window(&source,"First",&before,&next).unwrap();
+            assert!(edited.contains("# keep"));
+            assert_eq!(crate::config::parse_assistants(&edited).unwrap()[0].window,next);
+        }
+    }
 
     #[test]
     fn editing_split_routes_preserves_unrelated_references() {

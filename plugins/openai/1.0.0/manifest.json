@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "id": "openai",
+  "version": "1.0.0",
+  "discovery": {
+    "path": "/models",
+    "authoritative": true
+  },
+  "name": "OpenAI",
+  "examples": {
+    "chat": "gpt-5",
+    "image": "gpt-image-1",
+    "tts": "tts-1",
+    "asr": "whisper-1"
+  },
+  "models": {
+    "gpt-5": {
+      "efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+      ],
+      "temperature": false,
+      "vision": true,
+      "tool_call": true,
+      "context": 400000,
+      "output": 128000
+    },
+    "gpt-5.1": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "temperature": true,
+      "vision": true,
+      "tool_call": true,
+      "context": 400000,
+      "output": 128000
+    }
+  },
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "image": {
+    "path": "/images/generations",
+    "edit": "/images/edits",
+    "multipart": "image",
+    "body": {
+      "model": "$model",
+      "prompt": "$prompt",
+      "size": "$pixels",
+      "quality": "$quality_or_default",
+      "output_format": "$supported_format",
+      "n": 1
+    },
+    "result": "data",
+    "url_field": "url",
+    "data_field": "b64_json",
+    "spec": {
+      "sizes": [
+        [
+          "1024x1024",
+          "1:1"
+        ],
+        [
+          "1536x1024",
+          "3:2"
+        ],
+        [
+          "1024x1536",
+          "2:3"
+        ],
+        [
+          "auto",
+          "自动"
+        ]
+      ],
+      "default_size": "1024x1024",
+      "resolutions": [
+        "1K"
+      ],
+      "default_resolution": "1K",
+      "qualities": [
+        [
+          "low",
+          "低"
+        ],
+        [
+          "medium",
+          "中"
+        ],
+        [
+          "high",
+          "高"
+        ],
+        [
+          "auto",
+          "自动"
+        ]
+      ],
+      "default_quality": "medium",
+      "formats": [
+        "png",
+        "webp",
+        "jpeg"
+      ],
+      "default_format": "png",
+      "supports_edit": true
+    },
+    "variants": [
+      {
+        "contains": [
+          "dall-e-3"
+        ],
+        "spec": {
+          "sizes": [
+            [
+              "1024x1024",
+              "1:1 (1024)"
+            ],
+            [
+              "1792x1024",
+              "宽屏"
+            ],
+            [
+              "1024x1792",
+              "竖屏"
+            ]
+          ],
+          "default_size": "1024x1024",
+          "resolutions": [
+            "1K"
+          ],
+          "default_resolution": "1K",
+          "qualities": [
+            [
+              "standard",
+              "标准"
+            ],
+            [
+              "hd",
+              "高清"
+            ]
+          ],
+          "default_quality": "standard",
+          "supports_edit": false
+        }
+      }
+    ]
+  },
+  "speech": {
+    "tts": "/audio/speech",
+    "voice": "alloy",
+    "speed": [
+      0.25,
+      2
+    ],
+    "body": {
+      "model": "$model",
+      "input": "$text",
+      "voice": "$voice",
+      "response_format": "wav",
+      "speed": "$speed"
+    },
+    "upload": "/audio/transcriptions",
+    "file": "file",
+    "fields": {
+      "model": "$model",
+      "response_format": "json"
+    },
+    "transcript": [
+      "text",
+      "transcript"
+    ],
+    "models": {
+      "path": "/models",
+      "list": "data",
+      "id": "id",
+      "recognition": [
+        "whisper",
+        "transcribe"
+      ],
+      "synthesis": [
+        "tts",
+        "speech"
+      ]
+    }
+  }
+}

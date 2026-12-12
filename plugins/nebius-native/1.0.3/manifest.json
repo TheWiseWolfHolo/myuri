@@ -1,0 +1,336 @@
+{
+  "schema": 1,
+  "id": "nebius-native",
+  "version": "1.0.3",
+  "name": "Nebius Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "openai/gpt-oss-120b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "zai-org/GLM-5.1": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "chat_template_kwargs.enable_thinking": false,
+          "chat_template_kwargs.thinking": false,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "MiniMaxAI/MiniMax-M3": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "moonshotai/Kimi-K2.7-Code": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "chat_template_kwargs.enable_thinking": false,
+          "chat_template_kwargs.thinking": false,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "moonshotai/Kimi-K3.1-Pro": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "chat_template_kwargs.enable_thinking": false,
+          "chat_template_kwargs.thinking": false,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.8-27B": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "chat_template_kwargs.enable_thinking": false,
+          "chat_template_kwargs.thinking": false,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": "none",
+          "chat_template_kwargs.enable_thinking": false,
+          "chat_template_kwargs.thinking": false,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "minimal",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "openai/gpt-oss-120b"
+  }
+}

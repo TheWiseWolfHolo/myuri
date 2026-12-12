@@ -1,0 +1,796 @@
+{
+  "kind": "chat",
+  "controls": [
+    "MiniMax-M4"
+  ],
+  "cases": [
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M4",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3.1-Flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "none",
+      "expected": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "minimal",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "low",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "medium",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "high",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "xhigh",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "max",
+      "expected": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "adaptive"
+        },
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.7-highspeed",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "expected": {
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0.01,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "temperature": 0.001,
+      "expected": {
+        "temperature": 0.001,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "temperature": 1,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    },
+    {
+      "model": "MiniMax-M2.5-highspeed",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "reasoning_split": true
+      }
+    }
+  ]
+}

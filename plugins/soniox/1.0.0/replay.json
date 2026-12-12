@@ -1,0 +1,20 @@
+{
+  "controls": [
+    "tts-rt-v2",
+    "stt-async-v5",
+    "file_id",
+    "zh"
+  ],
+  "kind": "speech",
+  "model": "test-speech",
+  "path": "/tts",
+  "upload": "/files",
+  "job": {
+    "file_id": "record-1",
+    "status": "completed"
+  },
+  "reply": {
+    "text": "离线回放"
+  },
+  "text": "离线回放"
+}

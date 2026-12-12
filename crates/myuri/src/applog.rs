@@ -40,7 +40,12 @@ pub fn init() {
     if let Some(log) = open(path) {
         *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
     }
-    std::panic::set_hook(Box::new(|info| write(format_args!("panic: {info}"))));
+    std::panic::set_hook(Box::new(|info| {
+        if let Some(site)=info.location(){
+            let file=std::path::Path::new(site.file()).file_name().and_then(|n|n.to_str()).unwrap_or("unknown");
+            write(format_args!("panic in {file} at line {}",site.line()));
+        }else{ write(format_args!("panic, no location")); }
+    }));
 }
 
 fn open(path: PathBuf) -> Option<Log> {

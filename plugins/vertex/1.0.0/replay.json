@@ -1,0 +1,25 @@
+{
+  "controls": [
+    "thinkingBudget",
+    "8000",
+    "gemini-2.5-flash"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": "https://replay.invalid/v1/models?pageSize=1000&pageToken=cursor%2B1",
+    "complete": true
+  },
+  "kind": "vertex",
+  "address": "https://us-east1-aiplatform.googleapis.com/v1/projects/test-project/locations/us-east1",
+  "expect": "https://us-east1-aiplatform.googleapis.com/v1/projects/test-project/locations/us-east1/publishers/google"
+}

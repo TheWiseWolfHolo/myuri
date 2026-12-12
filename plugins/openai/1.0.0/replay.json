@@ -1,0 +1,35 @@
+{
+  "controls": [
+    "reasoning_effort",
+    "medium",
+    "gpt-image-1",
+    "alloy",
+    "whisper-1"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": null,
+    "complete": false
+  },
+  "kind": "image",
+  "model": "example",
+  "path": "/images/generations",
+  "reply": {
+    "data": [
+      {
+        "b64_json": "QUJD"
+      }
+    ]
+  },
+  "base64": "QUJD"
+}

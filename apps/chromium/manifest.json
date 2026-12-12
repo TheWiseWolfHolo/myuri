@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Myuri 缪里",
+  "version": "1.0.0",
+  "action": {
+    "default_title": "Myuri 缪里"
+  },
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  }
+}

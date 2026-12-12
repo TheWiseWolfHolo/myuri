@@ -1,0 +1,347 @@
+{
+  "schema": 1,
+  "id": "minimax-native",
+  "version": "1.0.4",
+  "name": "MiniMax Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "MiniMax-M4": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M3.1-Flash": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M3": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "none": {
+          "thinking.type": "disabled",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "low": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "medium": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "high": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        },
+        "max": {
+          "thinking.type": "adaptive",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M2.7": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M2.7-highspeed": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M2.5": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    },
+    "MiniMax-M2.5-highspeed": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_split": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "reasoning_split": true
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "reasoning_split": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "reasoning_split": true
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh",
+          "reasoning_split": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "reasoning_split": true
+        }
+      },
+      "temperature": true,
+      "temperature_zero": 0.01,
+      "temperature_range": [
+        0,
+        1
+      ]
+    }
+  },
+  "examples": {
+    "chat": "MiniMax-M4"
+  }
+}

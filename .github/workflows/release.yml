@@ -32,7 +32,40 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
-          Copy-Item target/release/myuri.exe, README.md, LICENSE package/
+          Copy-Item target/release/myuri.exe, README.md, LICENSE, THIRD_PARTY_NOTICES package/
+          # Package only reviewed, locked files. No marketplace, live branch
+          # or developer sibling checkout participates in a release build.
+          $pins = Get-Content -LiteralPath plugins/lock.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($pins.Count -eq 0) { throw "Missing adapter pins" }
+          $bundle = New-Item -ItemType Directory -Path package/plugins
+          Copy-Item -LiteralPath plugins/lock.json, plugins/LICENSE -Destination $bundle.FullName
+          foreach ($id in $pins.Keys) {
+            $pin = $pins[$id]
+            if ($id -cnotmatch '^[a-z0-9_-]{1,64}$' -or $pin.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+              throw "Invalid adapter identifier or version"
+            }
+            $relative = "plugins/$id/$($pin.version)"
+            if ($pin.source -cne "myuri-plugins/$relative") { throw "Unexpected source for $id" }
+            $destination = New-Item -ItemType Directory -Path "package/$relative" -Force
+            foreach ($file in @("manifest.json", "replay.json")) {
+              $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$relative/$file").Hash
+              $expected = if ($file -eq "manifest.json") { $pin.sha256 } else { $pin.replay }
+              if ($hash -ne $expected) { throw "Unexpected digest for $relative/$file" }
+              Copy-Item -LiteralPath "$relative/$file" -Destination $destination.FullName
+            }
+          }
+          # Optional editor/browser extension sources. Shipping does not install
+          # an extension or register a native messaging host on the user's PC.
+          $sources = Get-Content -LiteralPath apps/lock.json -Raw | ConvertFrom-Json -AsHashtable
+          $files = @('chromium/manifest.json', 'chromium/worker.js', 'vscode/package.json', 'vscode/extension.js', 'vscode/selection.js')
+          if ($sources.Count -ne $files.Count) { throw 'Unexpected application extension set' }
+          New-Item -ItemType Directory -Path package/apps/chromium, package/apps/vscode -Force | Out-Null
+          Copy-Item -LiteralPath apps/lock.json -Destination package/apps/
+          foreach ($name in $files) {
+            $hash = (Get-FileHash -LiteralPath "apps/$name" -Algorithm SHA256).Hash
+            if ($hash -ne $sources[$name]) { throw "Unexpected digest for myuri-plugins/apps/$name" }
+            Copy-Item -LiteralPath "apps/$name" -Destination "package/apps/$name"
+          }
           Compress-Archive -Path package/* -DestinationPath Myuri-windows-x64.zip
       - name: Upload ZIP
         uses: actions/upload-artifact@v7

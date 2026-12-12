@@ -1,0 +1,4437 @@
+{
+  "kind": "chat",
+  "controls": [
+    "alibaba/qwen3.7-flash"
+  ],
+  "cases": [
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.7-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-plus",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-27b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.6-35b-a3b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-plus",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "alibaba/qwen3.5-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "default",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "max"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "amazon/ergo-1.0",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "bytedance/seed-2.1-turbo",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "cohere/command-a",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek/deepseek-r1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek/deepseek-v3.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "inception/mercury-3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.1-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash-fin",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "interfaze/interfaze-beta",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "meta/muse-spark-open",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "max"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "meta/muse-ember",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "max"
+        }
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "meta/muse-ember-1.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.7",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "minimax/minimax-m2.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "mistral/mistral-medium-3.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "moonshotai/kimi-k2",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-free",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-5-mini",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-5-nano",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-5.4-nano",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-5.1-codex-mini",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-nano",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-4o",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "max"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "reflection/beam",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "max"
+        }
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "reflection/beam-contributor",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "tencent/hy3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "thinkingmachines/inkling-2-small",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "none",
+      "expected": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning": {
+          "effort": "minimal"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "low",
+      "expected": {
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "high",
+      "expected": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "max",
+      "expected": {
+        "reasoning": {
+          "effort": "xhigh"
+        }
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "xiaomi/mimo-v2.6-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

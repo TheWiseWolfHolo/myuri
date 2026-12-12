@@ -14,5 +14,7 @@ pub mod image;
 pub mod llm;
 pub mod matching;
 pub mod mcp;
+pub mod plugins;
+pub mod documents;
 pub mod speech;
 pub mod uistate;

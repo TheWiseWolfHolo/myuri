@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "mercury-native",
+  "version": "1.0.3",
+  "name": "Mercury Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "mercury-3": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "instant"
+        },
+        "minimal": {
+          "reasoning_effort": "instant"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        0.5,
+        1
+      ]
+    },
+    "mercury-2.5": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "instant"
+        },
+        "minimal": {
+          "reasoning_effort": "instant"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        0.5,
+        1
+      ]
+    },
+    "mercury-2": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "instant"
+        },
+        "minimal": {
+          "reasoning_effort": "instant"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        0.5,
+        1
+      ]
+    }
+  },
+  "examples": {
+    "chat": "mercury-3"
+  }
+}

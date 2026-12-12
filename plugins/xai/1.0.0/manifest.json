@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "xai",
+  "version": "1.0.0",
+  "discovery": {
+    "path": "/models",
+    "authoritative": true
+  },
+  "name": "xAI",
+  "examples": {
+    "image": "grok-imagine-image"
+  },
+  "auth": "bearer",
+  "image": {
+    "path": "/images/generations",
+    "edit": "/images/edits",
+    "body": {
+      "model": "$model",
+      "prompt": "$prompt",
+      "aspect_ratio": "$aspect",
+      "quality": "$quality_allowed",
+      "response_format": "b64_json",
+      "image": "$one_image",
+      "images": "$many_images"
+    },
+    "result": "data",
+    "url_field": "url",
+    "data_field": "b64_json",
+    "spec": {
+      "sizes": [
+        [
+          "auto",
+          "自动"
+        ],
+        [
+          "1:1",
+          "1:1"
+        ],
+        [
+          "16:9",
+          "16:9"
+        ],
+        [
+          "9:16",
+          "9:16"
+        ],
+        [
+          "4:3",
+          "4:3"
+        ],
+        [
+          "3:4",
+          "3:4"
+        ],
+        [
+          "3:2",
+          "3:2"
+        ],
+        [
+          "2:3",
+          "2:3"
+        ]
+      ],
+      "default_size": "1:1",
+      "qualities": [
+        [
+          "low",
+          "低"
+        ],
+        [
+          "medium",
+          "中"
+        ]
+      ],
+      "default_quality": "medium",
+      "supports_edit": true,
+      "max_references": 5
+    }
+  }
+}

@@ -1,0 +1,1969 @@
+{
+  "kind": "chat",
+  "controls": [
+    "deepseek-ai/DeepSeek-V4.1-Flash"
+  ],
+  "cases": [
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "none",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "minimal",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "low",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "medium",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "high",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "xhigh",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "max",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Amazon-FMR/Ergo",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "none",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "minimal",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "low",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "medium",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "high",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "xhigh",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "max",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-0528",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.6-35B-A3B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "none",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "minimal",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "low",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "medium",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "high",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "xhigh",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "max",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "clear_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "zai-org/GLM-4.7",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.6",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "preserve_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2.5",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "none",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "minimal",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "low",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "medium",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "high",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "xhigh",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "max",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K2-Thinking",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "tencent/Hy4-flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "default",
+      "expected": {
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "minimal",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "low",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "medium",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "high",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "xhigh",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "max",
+      "expected": {
+        "skip_special_tokens": false,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_completion_tokens": 32768
+      }
+    },
+    {
+      "model": "google/gemma-4-31b-it",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_completion_tokens": 32768
+      }
+    }
+  ]
+}

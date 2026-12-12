@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_MOUSE, MOD_NOREPEAT, MOUSE_EVENT_FLAGS,
@@ -20,7 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_XUP, MOUSEINPUT, RegisterHotKey, SendInput, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetSystemMetrics, HHOOK,
+    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, GetForegroundWindow, GetSystemMetrics, HHOOK,
     LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED, MSG, MSLLHOOKSTRUCT, MWMO_INPUTAVAILABLE,
     MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW,
     QS_ALLINPUT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
@@ -32,20 +33,34 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use myuri_core::gesture::{Effect, Gesture, Outcome, Pos};
 use myuri_core::hotkey::Hotkey;
 
-use crate::applog::{debug, info};
-use crate::capture::CaptureHandle;
-use crate::events::{UiMsg, UiSender};
+use crate::applog::debug;
+use crate::capture::{CaptureHandle, Captured};
+use crate::events::{QuickResult, UiMsg, UiSender};
 use crate::win::{self, WindowInfo};
 
 /// Tag on the input this thread injects, for anyone inspecting the stream.
 const INJECT_TAG: usize = 0x4D59_5552;
-const HOTKEY_ID: i32 = 1;
 const WM_WAKE: u32 = WM_APP + 1;
 /// How often an idle thread checks that the hook is still installed.
 const WATCHDOG_MS: u32 = 5000;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Mouse { held: bool },
+    Panel,
+    Blank,
+    Clipboard,
+    ClipboardOcr,
+    Translate,
+    Explain,
+    Repeat,
+    Recall,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookSettings {
+    pub allow_capture: bool,
+    pub shortcuts: Vec<(Shortcut, String)>,
     pub enabled: bool,
     pub hold_ms: u64,
     /// At 100% scaling.
@@ -60,6 +75,8 @@ pub struct HookSettings {
 enum Command {
     Settings(HookSettings),
     Panel(isize),
+    Result(Option<QuickResult>),
+    RefreshRules,
     Quit,
 }
 
@@ -75,6 +92,14 @@ impl HookHandle {
 
     pub fn set_panel(&self, hwnd: isize) {
         self.send(Command::Panel(hwnd));
+    }
+
+    pub fn refresh_rules(&self) {
+        self.send(Command::RefreshRules);
+    }
+
+    pub fn set_result(&self, result: Option<QuickResult>) {
+        self.send(Command::Result(result));
     }
 
     pub fn quit(&self) {
@@ -97,11 +122,14 @@ struct State {
     /// Native HWND of Myuri's own panel window, so the hotkey toggles it
     /// without swallowing presses aimed at settings or chat windows.
     panel_hwnd: isize,
-    /// Identifies the current press across the hook, capture and UI threads.
-    press: u64,
-    /// The focused window when the current press began; capture reads from it.
+    result: Option<QuickResult>,
+    result_visible: bool,
+    result_focused: bool,
+    /// A physical press only owns its target. It gets an invocation ID once
+    /// the gesture has fired, independent of any keyboard invocation.
     target: Option<WindowInfo>,
-    processes: Vec<(u32, win::Process)>,
+    sweep: Option<u64>,
+    active_entry: Option<(u64, Shortcut, isize)>,
     events: u64,
     ui: UiSender,
     capture: CaptureHandle,
@@ -159,31 +187,41 @@ fn run(
     capture: CaptureHandle,
     rx: Receiver<Command>,
 ) {
-    let Some(mut hook) = install() else {
-        ui.send(UiMsg::Fatal("装不上鼠标钩子".into()));
-        return;
-    };
-    register_hotkey(&settings, &ui);
+    let mut hook = settings.enabled.then(install).flatten();
+    if settings.enabled && hook.is_none() {
+        ui.send(UiMsg::InputNotice("无法启用右键手势，仍可使用快捷键或托盘".into()));
+    }
+    capture.allow(settings.allow_capture);
+    let mut bindings = Vec::new();
+    bind(&mut bindings, &settings, &ui);
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
             gesture: Gesture::new(),
             settings,
             paused,
             panel_hwnd: 0,
-            press: 0,
+            result: None,
+            result_visible: false,
+            result_focused: false,
             target: None,
-            processes: Vec::new(),
+            sweep: None,
+            active_entry: None,
             events: 0,
             ui,
             capture,
         });
     });
-
+    let foreground_watch = unsafe {
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, HMODULE::default(),
+            Some(foreground_changed), 0, 0, WINEVENT_OUTOFCONTEXT)
+    };
+    with_state(|st| st.capture.prepare(unsafe { GetForegroundWindow() }));
     let mut watch = Watch { at: win::now_ms(), cursor: win::cursor_pos(), events: 0 };
     'thread: loop {
         let deadline = with_state(|st| st.gesture.deadline()).flatten();
         let timeout = match deadline {
             Some(deadline) => deadline.saturating_sub(win::now_ms()) as u32,
+            None if hook.is_none() => u32::MAX,
             None => WATCHDOG_MS,
         };
         unsafe {
@@ -194,8 +232,10 @@ fn run(
             while PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_REMOVE).as_bool() {
                 match msg.message {
                     WM_QUIT => break 'thread,
-                    WM_HOTKEY if msg.wParam.0 == HOTKEY_ID as usize => {
-                        with_state(State::on_hotkey);
+                    WM_HOTKEY => {
+                        if let Some(binding) = bindings.iter().find(|hot| hot.id as usize == msg.wParam.0) {
+                            with_state(|st| st.on_hotkey(binding.entry));
+                        }
                     }
                     WM_WAKE => {}
                     _ => {
@@ -210,18 +250,36 @@ fn run(
                 Command::Panel(hwnd) => {
                     with_state(|st| st.panel_hwnd = hwnd);
                 }
+                Command::RefreshRules => {
+                    with_state(|st| st.capture.refresh_rules());
+                }
+                Command::Result(result) => {
+                    let visible = with_state(|st| {
+                        st.result = result;
+                        st.result_visible = result.is_some();
+                        st.result_focused = false;
+                        st.result_foreground(unsafe { GetForegroundWindow() });
+                        st.result_visible
+                    }).unwrap_or(false);
+                    if visible && hook.is_none() { hook = install(); }
+                }
                 Command::Settings(new) => {
+                    let enable = new.enabled;
                     with_state(|st| {
-                        if (st.settings.hotkey, &st.settings.hotkey_text)
-                            != (new.hotkey, &new.hotkey_text)
-                        {
-                            unsafe {
-                                let _ = UnregisterHotKey(HWND::default(), HOTKEY_ID);
-                            }
-                            register_hotkey(&new, &st.ui);
+                        if !new.allow_capture || st.settings.exclude != new.exclude || st.settings.skip_fullscreen != new.skip_fullscreen {
+                            st.capture.finish_session();
+                            st.cancel();
                         }
+                        st.capture.allow(new.allow_capture);
+                        bind(&mut bindings, &new, &st.ui);
                         st.settings = new;
                     });
+                    if enable && hook.is_none() {
+                        hook = install();
+                        if hook.is_none() {
+                            with_state(|st| st.ui.send(UiMsg::InputNotice("无法启用右键手势".into())));
+                        }
+                    }
                 }
             }
         }
@@ -236,16 +294,26 @@ fn run(
         // Windows drops a low-level hook without telling anyone when a
         // callback overruns its time limit. If the cursor moved over a whole
         // interval and the callback saw nothing, install a fresh hook.
+        if hook.is_some() && with_state(|st| !st.settings.enabled && st.gesture.is_idle()
+            && !st.result_visible).unwrap_or(false)
+        {
+            if let Some(old) = hook.take() {
+                unsafe { let _ = UnhookWindowsHookEx(old); }
+            }
+        }
         let now = win::now_ms();
-        if now.saturating_sub(watch.at) >= u64::from(WATCHDOG_MS) {
+        if hook.is_some() && now.saturating_sub(watch.at) >= u64::from(WATCHDOG_MS) {
             let cursor = win::cursor_pos();
             let events = with_state(|st| st.events).unwrap_or(watch.events);
             if cursor != watch.cursor && events == watch.events {
                 if let Some(fresh) = install() {
-                    unsafe {
-                        let _ = UnhookWindowsHookEx(hook);
+                    if let Some(old) = hook.replace(fresh) {
+                        unsafe { let _ = UnhookWindowsHookEx(old); }
                     }
-                    hook = fresh;
+                    with_state(|st| {
+                        st.cancel();
+                        st.gesture = Gesture::new();
+                    });
                     debug!("hook: reinstalled after a silent interval");
                 }
             }
@@ -254,18 +322,86 @@ fn run(
     }
 
     unsafe {
-        let _ = UnhookWindowsHookEx(hook);
-        let _ = UnregisterHotKey(HWND::default(), HOTKEY_ID);
+        if !foreground_watch.0.is_null() {
+            let _ = UnhookWinEvent(foreground_watch);
+        }
+        if let Some(hook) = hook {
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        for binding in bindings {
+            let _ = UnregisterHotKey(HWND::default(), binding.id);
+        }
     }
     STATE.with(|cell| cell.borrow_mut().take());
 }
 
-fn register_hotkey(settings: &HookSettings, ui: &UiSender) {
-    let Some(hotkey) = settings.hotkey else { return };
-    let modifiers = HOT_KEY_MODIFIERS(hotkey.modifiers) | MOD_NOREPEAT;
-    if unsafe { RegisterHotKey(HWND::default(), HOTKEY_ID, modifiers, hotkey.vk) }.is_err() {
-        info!("hotkey: {} is held by another program", settings.hotkey_text);
-        ui.send(UiMsg::HotkeyUnavailable(settings.hotkey_text.clone()));
+unsafe extern "system" fn foreground_changed(
+    _: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32,
+) {
+    with_state(|st| {
+        if hwnd != unsafe { GetForegroundWindow() } {
+            return;
+        }
+        st.result_foreground(hwnd);
+        st.capture.prepare(hwnd);
+        if hwnd.0 as isize != st.panel_hwnd
+            && let Some((id, _, source)) = st.active_entry
+            && st.capture.active() == id && hwnd.0 as isize != source
+        {
+            st.cancel();
+        }
+    });
+}
+
+struct Binding {
+    id: i32,
+    entry: Shortcut,
+    key: Hotkey,
+    text: String,
+}
+
+/// Keep a working binding until its replacement has actually registered.
+/// Equivalent spellings of one combination do not require re-registration.
+fn bind(bindings: &mut Vec<Binding>, settings: &HookSettings, ui: &UiSender) {
+    let mut desired = vec![(Shortcut::Panel, settings.hotkey_text.clone(), settings.hotkey)];
+    for (entry, text) in &settings.shortcuts {
+        match myuri_core::hotkey::parse(text) {
+            Ok(parsed) => desired.push((*entry, text.clone(), parsed)),
+            Err(message) => ui.send(UiMsg::InputNotice(message)),
+        }
+    }
+    // Disabling a binding is explicit. Leave all other working bindings
+    // installed while trying new ones.
+    bindings.retain(|old| {
+        if desired.iter().any(|(entry, _, key)| *entry == old.entry && key.is_none()) {
+            unsafe { let _ = UnregisterHotKey(HWND::default(), old.id); }
+            false
+        } else {
+            true
+        }
+    });
+    for (entry, text, key) in desired {
+        let Some(key) = key else { continue };
+        let previous = bindings.iter().position(|old| old.entry == entry);
+        if previous.is_some_and(|i| bindings[i].key == key) {
+            continue;
+        }
+        let Some(id) = (1..=32).find(|id| bindings.iter().all(|binding| binding.id != *id)) else {
+            ui.send(UiMsg::InputNotice("全局快捷键数量过多".into()));
+            continue;
+        };
+        let modifiers = HOT_KEY_MODIFIERS(key.modifiers) | MOD_NOREPEAT;
+        if unsafe { RegisterHotKey(HWND::default(), id, modifiers, key.vk) }.is_err() {
+            let current = previous.map(|i| format!("仍使用 {}", bindings[i].text))
+                .unwrap_or_else(|| "此动作尚未绑定".into());
+            ui.send(UiMsg::InputNotice(format!("无法注册 {text}，{current}。请在设置中改键")));
+            continue;
+        }
+        if let Some(i) = previous {
+            let old = bindings.swap_remove(i);
+            unsafe { let _ = UnregisterHotKey(HWND::default(), old.id); }
+        }
+        bindings.push(Binding { id, entry, key, text });
     }
 }
 
@@ -280,6 +416,26 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 }
 
 impl State {
+    fn hide_result(&mut self) {
+        if self.result_visible && let Some(result) = self.result {
+            self.result_visible = false;
+            self.ui.send(UiMsg::HideResult(result));
+        }
+    }
+
+    fn result_foreground(&mut self, hwnd: HWND) {
+        let Some(result) = self.result.filter(|_| self.result_visible) else { return };
+        if hwnd.0 as isize == result.hwnd {
+            self.result_focused = true;
+        } else if !hwnd.0.is_null() && win::window_pid(hwnd) != unsafe { GetCurrentProcessId() }
+            && (self.result_focused || hwnd.0 as isize != result.origin)
+        {
+            // Closing the panel initially restores its source. Once the user
+            // clicks the result, returning to that same source also hides it.
+            self.hide_result();
+        }
+    }
+
     /// Returns whether to swallow the event.
     fn on_mouse(&mut self, message: u32, info: &MSLLHOOKSTRUCT) -> bool {
         self.events = self.events.wrapping_add(1);
@@ -289,23 +445,38 @@ impl State {
             return false;
         }
         let pos = Pos::new(info.pt.x, info.pt.y);
+        if matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+            if self.sweep.is_some() {
+                self.capture.disarm();
+            }
+            if self.result_visible && self.result.is_some_and(|r| win::root_window_at(pos).0 as isize != r.hwnd) {
+                self.hide_result();
+            }
+        }
+        if matches!(message, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_RBUTTONDOWN)
+            && self.capture.active() != 0 && win::root_window_at(pos).0 as isize != self.panel_hwnd
+        {
+            self.cancel();
+        }
         let outcome = match message {
             WM_MOUSEMOVE => {
                 if self.gesture.is_idle() {
                     return false;
                 }
+                if self.sweep.is_some() { self.capture.moved(); }
                 self.gesture.motion(pos)
             }
             WM_RBUTTONDOWN => {
                 let mut tolerance = 0;
+                let mut hold = self.settings.hold_ms;
                 if self.gesture.is_idle() {
                     let Some(target) = self.admit(pos) else { return false };
-                    self.press += 1;
-                    self.capture.press(self.press, target.clone(), pos);
+                    hold = target.rule.hold_ms.unwrap_or(hold);
+                    let movement = target.rule.move_tolerance.unwrap_or(self.settings.tolerance);
+                    tolerance = (movement as f32 * win::scale_at(pos)).round() as i32;
                     self.target = Some(target);
-                    tolerance = (self.settings.tolerance as f32 * win::scale_at(pos)).round() as i32;
                 }
-                self.gesture.down(pos, win::now_ms(), self.settings.hold_ms, tolerance)
+                self.gesture.down(pos, win::now_ms(), hold, tolerance)
             }
             WM_RBUTTONUP => self.gesture.up(pos, win::now_ms()),
             // Releasing another button (e.g. finishing a left-drag text
@@ -325,95 +496,151 @@ impl State {
 
     /// Decide whether a right-button press may be withheld, and if so which
     /// window the selection will be read from.
-    fn admit(&mut self, pos: Pos) -> Option<WindowInfo> {
-        if !self.settings.enabled || self.paused.load(Ordering::Relaxed) || win::cursor_hidden() {
-            return None;
-        }
-        let under = win::root_window_at(pos);
-        // The panel and the tray menu take right clicks as they are.
-        if under.0.is_null() || win::window_pid(under) == unsafe { GetCurrentProcessId() } {
-            return None;
-        }
-        let clicked = self.describe(under)?;
-        if self.settings.skip_fullscreen
-            && clicked.exe != "explorer.exe"
-            && win::is_fullscreen(under)
+    fn admit(&self, pos: Pos) -> Option<WindowInfo> {
+        if !self.settings.enabled || !self.settings.allow_capture
+            || self.paused.load(Ordering::Relaxed) || win::cursor_hidden()
         {
             return None;
         }
-        let foreground = unsafe { GetForegroundWindow() };
-        if foreground == under || foreground.0.is_null() {
-            return Some(clicked);
-        }
-        // While the panel is open, a right click elsewhere is an ordinary
-        // click: it reaches the application and the panel closes, like a menu.
-        if win::window_pid(foreground) == unsafe { GetCurrentProcessId() } {
+        let under = win::root_window_at(pos);
+        if under.0.is_null() || under != unsafe { GetForegroundWindow() }
+            || win::window_pid(under) == unsafe { GetCurrentProcessId() }
+        {
             return None;
         }
-        self.describe(foreground)
+        self.allowed_target(under).filter(|target| !target.rule.disable_gesture)
     }
 
-    /// Window details, or `None` when the gesture must stay away from it:
-    /// excluded by the user, or elevated so a replayed click could not reach it.
-    fn describe(&mut self, hwnd: HWND) -> Option<WindowInfo> {
-        let pid = win::window_pid(hwnd);
-        let index = match self.processes.iter().position(|(known, _)| *known == pid) {
-            Some(index) => index,
-            None => {
-                // Process ids get reused, so the cache stays small and recent.
-                if self.processes.len() >= 32 {
-                    self.processes.remove(0);
-                }
-                self.processes.push((pid, win::inspect_process(pid)));
-                self.processes.len() - 1
-            }
+    fn allowed_target(&self, hwnd: HWND) -> Option<WindowInfo> {
+        let Some(target) = self.capture.target(hwnd) else {
+            // Foreground metadata may not have arrived yet. Let this click
+            // pass through without doing process/token I/O inside the hook.
+            self.capture.prepare(hwnd);
+            return None;
         };
-        let process = &self.processes[index].1;
-        if process.protected || self.settings.exclude.contains(&process.exe) {
+        if !self.settings.allow_capture || target.rule.deny_read || self.settings.exclude.contains(&target.exe)
+            || (self.settings.skip_fullscreen && target.exe != "explorer.exe" && win::is_fullscreen(hwnd))
+        {
+            self.capture.finish_session();
             return None;
         }
-        Some(WindowInfo {
-            hwnd: hwnd.0 as isize,
-            exe: process.exe.clone(),
-            class: win::class_name(hwnd),
-        })
+        Some(target)
     }
 
-    fn on_hotkey(&mut self) {
+    fn cancel(&mut self) {
+        self.gesture.take_over();
+        self.target = None;
+        self.sweep = None;
+        self.active_entry = None;
+        let active = self.capture.active();
+        if active != 0 && self.capture.end(active) {
+            self.ui.send(UiMsg::Dismiss);
+        }
+    }
+
+    fn on_hotkey(&mut self, entry: Shortcut) {
         let foreground = unsafe { GetForegroundWindow() };
-        if self.panel_hwnd != 0 && foreground.0 as isize == self.panel_hwnd {
+        let active = self.capture.active();
+        if active == 0 && entry == Shortcut::Panel && self.panel_hwnd != 0
+            && foreground.0 as isize == self.panel_hwnd {
             self.ui.send(UiMsg::Dismiss);
             return;
         }
-        self.press += 1;
-        let pos = win::cursor_pos();
-        self.ui.send(UiMsg::Trigger { press: self.press, pos });
-        self.capture.resolve(self.press, win::describe_window(foreground), None);
+        if active != 0 && (entry == Shortcut::Panel ||
+            self.active_entry.is_some_and(|(id, current, _)| id == active && current == entry))
+        {
+            self.cancel();
+            return;
+        }
+        self.gesture.take_over();
+        self.sweep = None;
+        self.target = None;
+        if entry == Shortcut::Recall {
+            let mut from = foreground.0 as isize;
+            if from == self.panel_hwnd && let Some((id, _, source)) = self.active_entry && id == active {
+                from = source;
+            }
+            self.cancel();
+            if let Some(result) = self.result.filter(|r| !r.ticket.revoked()) {
+                self.ui.send(UiMsg::Recall { result, foreground: from });
+            } else {
+                self.ui.send(UiMsg::InputNotice("没有可召回的即时结果".into()));
+            }
+            return;
+        }
+        let pos = win::keyboard_anchor(foreground);
+        let target = match entry {
+            Shortcut::Blank | Shortcut::Clipboard | Shortcut::ClipboardOcr => None,
+            _ => self.allowed_target(foreground),
+        };
+        self.begin(entry, pos, target);
+    }
+
+    fn begin(&mut self, entry: Shortcut, pos: Pos, target: Option<WindowInfo>) {
+        let id = self.capture.begin();
+        self.active_entry = Some((id, entry, unsafe { GetForegroundWindow() }.0 as isize));
+        if matches!(entry, Shortcut::Mouse { held: true }) {
+            self.sweep = Some(id);
+        }
+        self.ui.send(UiMsg::Trigger { press: id, pos, entry });
+        if entry == Shortcut::Blank {
+            return;
+        }
+        if !self.settings.allow_capture {
+            self.ui.send(UiMsg::Captured {
+                press: id, capture: Captured::failed("配置无效，已暂停读取"),
+            });
+        } else if matches!(entry, Shortcut::Clipboard | Shortcut::ClipboardOcr) {
+            self.capture.clipboard(id);
+        } else if let Some(target) = target {
+            let point = matches!(entry, Shortcut::Mouse { .. }).then_some(pos);
+            self.capture.resolve(id, target, point);
+        } else {
+            self.ui.send(UiMsg::Captured {
+                press: id, capture: Captured::failed("未读取此窗口，可空白提问"),
+            });
+        }
     }
 
     fn apply(&mut self, outcome: Outcome, current: Option<(u32, &MSLLHOOKSTRUCT)>) {
         match outcome.effect {
             Effect::None => {}
             Effect::Click { down, up } => {
-                self.capture.cancel(self.press);
-                inject(&[button(down, true), button(up, false)]);
+                self.target = None;
+                self.inject(&[button(down, true), button(up, false)]);
             }
             Effect::Flush { at, now } => {
-                self.capture.cancel(self.press);
+                self.target = None;
                 let mut inputs = vec![button(at, true), mouse(now, MOUSE_EVENT_FLAGS(0), 0)];
-                // A swallowed wheel or button event goes back in after the
-                // press, so the application sees them in the order they
-                // happened.
                 if outcome.swallow {
                     inputs.extend(current.and_then(|(message, info)| repeat(message, info)));
                 }
-                inject(&inputs);
+                self.inject(&inputs);
             }
-            Effect::Trigger { pos, .. } => {
-                self.ui.send(UiMsg::Trigger { press: self.press, pos });
-                self.capture.resolve(self.press, self.target.take(), Some(pos));
+            Effect::Trigger { pos, held } => {
+                let Some(target) = self.target.take() else { return };
+                let valid = !self.paused.load(Ordering::Relaxed)
+                    && self.settings.enabled && self.settings.allow_capture
+                    && !self.settings.exclude.contains(&target.exe)
+                    && unsafe { GetForegroundWindow() } == target.handle()
+                    && win::focused(target.handle()) == Some(target.focus)
+                    && self.capture.target(target.handle()).is_some_and(|now| now.rule == target.rule && now.created == target.created)
+                    && win::root_window_at(pos) == target.handle();
+                if valid {
+                    self.begin(Shortcut::Mouse { held }, pos, Some(target));
+                }
             }
-            Effect::Release { .. } => self.ui.send(UiMsg::Released { press: self.press }),
+            Effect::Release { pos } => {
+                if let Some(press) = self.sweep.take() && self.capture.active() == press {
+                    self.ui.send(UiMsg::Released { press, pos });
+                }
+            }
+        }
+    }
+
+    fn inject(&self, inputs: &[INPUT]) {
+        if unsafe { SendInput(inputs, size_of::<INPUT>() as i32) } as usize != inputs.len() {
+            self.ui.send(UiMsg::InputNotice("未能完整交还鼠标操作，已停止补发".into()));
         }
     }
 }
@@ -483,11 +710,5 @@ fn mouse(pos: Pos, flags: MOUSE_EVENT_FLAGS, data: u32) -> INPUT {
                 dwExtraInfo: INJECT_TAG,
             },
         },
-    }
-}
-
-fn inject(inputs: &[INPUT]) {
-    unsafe {
-        SendInput(inputs, size_of::<INPUT>() as i32);
     }
 }

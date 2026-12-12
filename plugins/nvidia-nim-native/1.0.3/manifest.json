@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "id": "nvidia-nim-native",
+  "version": "1.0.3",
+  "name": "NVIDIA NIM Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "nvidia/nemotron-3-ultra-550b-a55b": {
+      "efforts": [
+        "none",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "medium"
+        },
+        "low": {
+          "reasoning_effort": "medium"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "nvidia/nemotron-3-super-120b-a12b": {
+      "efforts": [
+        "none",
+        "low",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": {
+      "efforts": [
+        "none",
+        "low",
+        "high"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 8192
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 16384
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 8192
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 16384
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "nvidia/nemotron-nano-3-30b-a3b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 2048
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 8192
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true,
+          "chat_template_kwargs.reasoning_budget": 16384
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "nvidia/nemotron-3-ultra-550b-a55b"
+  }
+}

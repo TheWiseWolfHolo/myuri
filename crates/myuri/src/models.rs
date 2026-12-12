@@ -8,7 +8,8 @@ use std::time::SystemTime;
 use myuri_core::catalog::{Catalog, Kind};
 use myuri_core::config::{self, Api, ImageProvider, Provider};
 use myuri_core::edit::{self, Field};
-use myuri_core::{image::ImageApi, llm};
+use myuri_core::llm;
+use myuri_core::plugins::{self, Adapter};
 
 use crate::{net, secrets, vertex};
 
@@ -17,6 +18,24 @@ const FILE: &str = "models.json";
 const SOURCE: &str = "https://models.dev/api.json";
 /// Safety cap on paginated `/models` responses.
 const MAX_PAGES: usize = 5;
+
+pub fn shared(dir: &Path) -> std::sync::Arc<Catalog> {
+    type Snapshot = (std::path::PathBuf, Option<(SystemTime, u64)>, std::sync::Arc<Catalog>);
+    static CACHE: std::sync::Mutex<Option<Snapshot>> = std::sync::Mutex::new(None);
+    let version = fs::metadata(dir.join(FILE))
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())));
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, old, data)) = cache.as_ref()
+        && path == dir
+        && *old == version
+    {
+        return data.clone();
+    }
+    let data = std::sync::Arc::new(load(dir));
+    *cache = Some((dir.to_owned(), version, data.clone()));
+    data
+}
 
 pub fn load(dir: &Path) -> Catalog {
     let cached = fs::read_to_string(dir.join(FILE))
@@ -76,9 +95,10 @@ pub fn guess_vendor(id: &str, name: &str, base_url: &str, catalog: &Catalog) -> 
     }
     for field in [id, name, base_url] {
         let field = field.to_lowercase();
-        if let Some((vendor, _)) = ALIASES.iter().find(|(vendor, aliases)| {
-            available(vendor) && aliases.iter().any(|alias| field.contains(alias))
-        }) {
+        if let Some((vendor, _)) = ALIASES
+            .iter()
+            .find(|(vendor, aliases)| available(vendor) && aliases.iter().any(|alias| field.contains(alias)))
+        {
             return Some((*vendor).to_string());
         }
     }
@@ -88,6 +108,8 @@ pub fn guess_vendor(id: &str, name: &str, base_url: &str, catalog: &Catalog) -> 
 /// How a provider's own model list compares with the one on file.
 #[derive(Clone, Debug)]
 pub struct Upstream {
+    pub offline: bool,
+    pub complete: bool,
     pub names: Vec<String>,
     /// Offered upstream but not on file.
     pub added: Vec<String>,
@@ -96,24 +118,32 @@ pub struct Upstream {
 }
 
 impl Upstream {
-    /// Narrow the offer to the names `wanted` accepts. Models on file that
-    /// it rejects count as gone.
+    pub fn mapped(adapter: &myuri_core::plugins::Adapter, current: &[String]) -> Self {
+        let mut list = Discovery::compare((adapter.models.keys().cloned().collect(), false), current);
+        list.offline = true;
+        list
+    }
+
+    /// A local filter narrows additions only. It cannot turn a model returned
+    /// by the provider into a deletion candidate.
     pub fn only(&mut self, current: &[String], wanted: impl Fn(&str) -> bool) {
-        self.names.retain(|name| wanted(name));
-        (self.added, self.gone) = self.diff(current);
+        self.added.retain(|name| wanted(name));
+        self.gone.retain(|name| wanted(name) && current.contains(name));
     }
 
     /// Recompute `added` and `gone` against `current` (e.g. as the user edits the form).
     pub fn diff(&self, current: &[String]) -> (Vec<String>, Vec<String>) {
+        let configured: std::collections::HashSet<_> = current.iter().collect();
+        let available: std::collections::HashSet<_> = self.names.iter().collect();
         let added = self
             .names
             .iter()
-            .filter(|name| !current.iter().any(|known| known == *name))
+            .filter(|name| !configured.contains(*name))
             .cloned()
             .collect();
         let gone = current
             .iter()
-            .filter(|known| !self.names.iter().any(|name| name == *known))
+            .filter(|known| !available.contains(*known))
             .cloned()
             .collect();
         (added, gone)
@@ -122,7 +152,7 @@ impl Upstream {
 
 /// Whether `name` describes an image generation model.
 pub fn is_picture(name: &str, catalog: &Catalog) -> bool {
-    if let Some(info) = catalog.lookup(name) {
+    if let Some(info) = catalog.lookup_direct(name) {
         return info.kind == Kind::Image;
     }
     looks_like_picture(name)
@@ -134,7 +164,7 @@ pub fn is_non_chat(name: &str, catalog: &Catalog) -> bool {
     if is_picture(name, catalog) {
         return true;
     }
-    catalog.lookup(name).is_some_and(|info| info.kind != Kind::Chat)
+    catalog.lookup_direct(name).is_some_and(|info| info.kind != Kind::Chat)
 }
 
 fn looks_like_picture(name: &str) -> bool {
@@ -158,9 +188,7 @@ fn looks_like_picture(name: &str) -> bool {
         "stable-diffusion",
         "sdxl",
     ];
-    PATTERNS.iter().any(|pat| short.contains(pat))
-        || short.ends_with("-image")
-        || short.contains("-image-")
+    PATTERNS.iter().any(|pat| short.contains(pat)) || short.ends_with("-image") || short.contains("-image-")
 }
 
 /// Ask a provider which models it offers, using keys from the credential store.
@@ -171,31 +199,63 @@ pub fn upstream(provider: &Provider) -> Result<Upstream, String> {
 /// Ask a provider which models it offers. When `stored_override` is `Some`,
 /// those credentials are used instead of the Windows credential store so
 /// unsaved edits in the settings form can be tested directly.
-pub fn upstream_with_secret(
-    provider: &Provider,
-    stored_override: Option<&str>,
-) -> Result<Upstream, String> {
-    let discovery = Discovery {
-        api: provider.api, base: &provider.base_url, headers: &provider.headers,
-        vertex: provider.vertex, namespace: secrets::NS_CHAT, id: &provider.id,
+pub fn upstream_with_secret(provider: &Provider, stored_override: Option<&str>) -> Result<Upstream, String> {
+    let adapter = myuri_core::plugins::chat(provider.plugin.as_deref(), provider.vertex, provider.api)?;
+    let base = match &adapter {
+        Some(a) if provider.vertex => a.vertex_base(&provider.base_url)?,
+        _ => provider.base_url.clone(),
     };
-    discovery.upstream(stored_override, &provider.models, |stored| provider.keys_to_try(stored, 0))
+    let discovery = Discovery {
+        adapter: adapter.as_deref(),
+        api: provider.api,
+        base: &base,
+        headers: &provider.headers,
+        vertex: provider.vertex,
+        namespace: secrets::NS_CHAT,
+        id: &provider.id,
+    };
+    let list = discovery.upstream(stored_override, &provider.models, |stored| {
+        provider.keys_to_try(stored, 0)
+    })?;
+    if let Some(adapter) = &adapter
+        && adapter.models.values().any(|m| !m.by_effort.is_empty())
+    {
+        // Keep the remote order. A partial overlap never authorizes removing an existing model.
+        let supported = list
+            .names
+            .into_iter()
+            .filter(|id| adapter.models.contains_key(id))
+            .collect();
+        return Ok(Discovery::compare((supported, false), &provider.models));
+    }
+    Ok(list)
 }
 
 /// Discover models for the picture draft or its saved credentials.
 pub fn upstream_image(provider: &ImageProvider, stored_override: Option<&str>) -> Result<Upstream, String> {
-    let api = match provider.api {
-        ImageApi::Gemini => Api::Gemini,
-        _ => Api::ChatCompletions,
+    let adapter = crate::plugins::image_adapter(provider)?;
+    let api = crate::plugins::image_catalog(&adapter);
+    let base = if provider.vertex {
+        adapter.vertex_base(&provider.base_url)?
+    } else {
+        provider.base_url.clone()
     };
     let discovery = Discovery {
-        api, base: &provider.base_url, headers: &provider.headers,
-        vertex: provider.vertex, namespace: secrets::NS_IMAGE, id: &provider.id,
+        adapter: Some(&adapter),
+        api,
+        base: &base,
+        headers: &provider.headers,
+        vertex: provider.vertex,
+        namespace: secrets::NS_IMAGE,
+        id: &provider.id,
     };
-    discovery.upstream(stored_override, &provider.models, |stored| provider.keys_to_try(stored, 0))
+    discovery.upstream(stored_override, &provider.models, |stored| {
+        provider.keys_to_try(stored, 0)
+    })
 }
 
 struct Discovery<'a> {
+    adapter: Option<&'a Adapter>,
     api: Api,
     base: &'a str,
     headers: &'a std::collections::BTreeMap<String, String>,
@@ -211,7 +271,7 @@ impl Discovery<'_> {
         current: &[String],
         keys_to_try: impl for<'a> FnOnce(&'a str) -> Vec<&'a str>,
     ) -> Result<Upstream, String> {
-        if !self.base.starts_with("http://") && !self.base.starts_with("https://") {
+        if !config::valid_endpoint(self.base) {
             return Err("地址要以 http:// 或 https:// 开头".into());
         }
         let saved;
@@ -225,14 +285,21 @@ impl Discovery<'_> {
         if stored.trim().is_empty() {
             return Err("还没有密钥".into());
         }
+        if let Some(plugin) = self.adapter {
+            plugin.check_enabled()?;
+        }
         let names = if self.vertex {
-            let token = vertex::token(self.id, stored)?;
+            let token = vertex::token(self.namespace, self.id, stored, self.base)?;
             self.fetch_pages("", Some(&token)).map_err(|(reason, _)| reason)?
         } else {
             let mut failure = "所有密钥都停用了".to_string();
-            for key in keys_to_try(stored) {
+            let keys = keys_to_try(stored);
+            let single = keys.len() == 1;
+            for key in keys {
                 match self.fetch_pages(key, None) {
-                    Ok(names) => return Ok(Self::compare(names, current)),
+                    Ok((names, complete)) => {
+                        return Ok(Self::compare((names, complete && single), current));
+                    }
                     Err((reason, try_next)) => {
                         failure = reason;
                         if !try_next {
@@ -246,53 +313,115 @@ impl Discovery<'_> {
         Ok(Self::compare(names, current))
     }
 
-    fn compare(names: Vec<String>, current: &[String]) -> Upstream {
-        let mut upstream = Upstream { names, added: Vec::new(), gone: Vec::new() };
+    fn compare((names, complete): (Vec<String>, bool), current: &[String]) -> Upstream {
+        let mut upstream = Upstream {
+            offline: false,
+            names,
+            complete,
+            added: Vec::new(),
+            gone: Vec::new(),
+        };
         (upstream.added, upstream.gone) = upstream.diff(current);
         upstream
     }
 
     /// Fetch paginated model results. The bool in `Err` allows trying another key.
-    fn fetch_pages(&self, key: &str, vertex_token: Option<&str>) -> Result<Vec<String>, (String, bool)> {
-        let (mut url, mut headers) = llm::models_request(self.api, self.base, key);
-        headers.extend(self.headers.iter().map(|(name, value)| (name.clone(), value.clone())));
+    fn fetch_pages(&self, key: &str, vertex_token: Option<&str>) -> Result<(Vec<String>, bool), (String, bool)> {
+        let directory = self.adapter.and_then(|a| a.discovery.as_ref());
+        let fatal = |e: String| (e, false);
+        let (mut url, mut headers) = match (self.adapter, directory) {
+            (Some(plugin), Some(d)) => (
+                plugins::endpoint(self.base, &d.path).map_err(fatal)?,
+                plugin.auth.headers(key),
+            ),
+            _ => llm::models_request(self.api, self.base, key),
+        };
+        for (name, value) in self.headers {
+            if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
+                && !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "authorization" | "x-api-key" | "x-goog-api-key" | "xi-api-key" | "cookie"
+                )
+            {
+                headers.push((name.clone(), value.clone()));
+            }
+        }
         if let Some(token) = vertex_token {
             vertex::authorize(&mut headers, token);
         }
         let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut visited = std::collections::HashSet::new();
+        let mut complete = true;
         for _ in 0..MAX_PAGES {
+            if !visited.insert(url.clone()) {
+                break;
+            }
+            if let Some(plugin) = self.adapter {
+                plugin.check_enabled().map_err(fatal)?;
+            }
             let (status, body) = net::get_status(&url, &headers).map_err(|reason| (reason, true))?;
             let text = String::from_utf8_lossy(&body);
             if !(200..300).contains(&status) {
                 return Err((llm::describe_failure(status, &text), llm::another_key_may_work(status)));
             }
-            for name in llm::parse_models(&text).map_err(|reason| (reason, false))? {
-                if !all.contains(&name) {
+            let (names, next) = if let Some(d) = directory {
+                let (names, next, authoritative) = d.page(self.base, &text).map_err(fatal)?;
+                complete &= authoritative;
+                (names, next)
+            } else {
+                let names = llm::parse_models(&text).map_err(fatal)?;
+                let next = llm::next_models_page(self.api, self.base, &text);
+                if next.is_none()
+                    && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+                {
+                    complete &= value["has_more"] != true
+                        && value["hasMore"] != true
+                        && !["nextPageToken", "next", "nextCursor", "next_cursor"]
+                            .iter()
+                            .any(|&k| value[k].as_str().is_some_and(|s| !s.is_empty()));
+                }
+                (names, next)
+            };
+            for name in names {
+                if seen.insert(name.clone()) {
                     all.push(name);
                 }
             }
-            match llm::next_models_page(self.api, self.base, &text) {
+            match next {
                 Some(next) if next != url => url = next,
+                None => return Ok((all, complete)),
                 _ => break,
             }
         }
-        Ok(all)
+        Ok((all, false))
     }
 }
 
 /// Make the lists on file match what the provider offers: models already
 /// listed keep their place, new ones follow, and vanished ones go.
-pub fn sync(
-    dir: &Path,
-    provider: &Provider,
-    upstream: &Upstream,
-    catalog: &Catalog,
-) -> Result<(), String> {
-    let kept = provider.models.iter().filter(|name| upstream.names.contains(name));
-    let models = kept.chain(&upstream.added).filter(|name| !is_non_chat(name, catalog)).cloned().collect();
+pub fn sync(dir: &Path, provider: &Provider, upstream: &Upstream, catalog: &Catalog) -> Result<(), String> {
+    let kept = provider
+        .models
+        .iter()
+        .filter(|name| !upstream.complete || !upstream.gone.contains(name));
+    let models = kept
+        .chain(upstream.added.iter().filter(|name| !is_non_chat(name, catalog)))
+        .cloned()
+        .collect();
     let path = dir.join(config::PROVIDERS_FILE);
     let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let updated = edit::set_entry(&source, "provider", "id", &provider.id, &[("models", Field::List(models))])?;
+    if !config::parse_providers(&source)?.contains(provider) {
+        return Err("渠道在拉取期间已更改，请先检查当前列表".into());
+    }
+    let updated = edit::set_entry(
+        &source,
+        "provider",
+        "id",
+        &provider.id,
+        &[("models", Field::List(models))],
+    )?;
+    config::parse_providers(&updated)?;
     fs::write(&path, updated).map_err(|error| error.to_string())
 }
 

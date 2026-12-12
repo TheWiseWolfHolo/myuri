@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "subq-native",
+  "version": "1.0.2",
+  "name": "SubQ Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "subq-savant-1.4": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true,
+      "temperature_allowed": [
+        1
+      ]
+    },
+    "subq-savant-latest": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true,
+      "temperature_allowed": [
+        1
+      ]
+    }
+  },
+  "examples": {
+    "chat": "subq-savant-1.4"
+  }
+}

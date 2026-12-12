@@ -1,0 +1,476 @@
+{
+  "kind": "chat",
+  "controls": [
+    "gpt-oss:120b"
+  ],
+  "cases": [
+    {
+      "model": "gpt-oss:120b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "gpt-oss:120b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "gemma4:31b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nemotron-3-nano:30b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nemotron-3-super",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nemotron-3-ultra",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

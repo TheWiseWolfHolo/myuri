@@ -4,21 +4,22 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
     TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos, GetWindowRect,
+    ES_PASSWORD, GWL_STYLE, GUITHREADINFO, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsZoomed, WindowFromPoint, CURSORINFO, GA_ROOT,
 };
 use windows::core::{PCWSTR, PWSTR};
@@ -99,6 +100,33 @@ pub fn shell_copy_image(hwnd: isize, path: &std::path::Path) {
     }
 }
 
+/// Reject network shares, device namespaces and cloud placeholders before
+/// opening a file. Check ancestors from the drive root out to the selection.
+pub fn local_file(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use std::path::{Component, Prefix};
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    let Prefix::Disk(letter) = prefix.kind() else { return false };
+    if !path.is_absolute() {
+        return false;
+    }
+    let root = [u16::from(letter), b':' as u16, b'\\' as u16, 0];
+    // Local removable, fixed, optical and RAM drives only.
+    if !matches!(unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) }, 2 | 3 | 5 | 6) {
+        return false;
+    }
+    for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let Ok(meta) = std::fs::symlink_metadata(part) else { return false };
+        if meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0
+            || (part == path && !meta.is_file())
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Milliseconds on a monotonic clock that starts with the process.
 pub fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -142,6 +170,10 @@ pub fn cursor_pos() -> Pos {
 #[derive(Clone, Debug)]
 pub struct WindowInfo {
     pub hwnd: isize,
+    pub pid: u32,
+    pub created: u64,
+    pub focus: isize,
+    pub rule: myuri_core::hotkey::AppRule,
     /// Lowercase file name such as `notepad.exe`; empty when unknown.
     pub exe: String,
     pub class: String,
@@ -154,6 +186,7 @@ impl WindowInfo {
 }
 
 pub struct Process {
+    pub created: u64,
     pub exe: String,
     /// Runs at a higher integrity level than this process (elevated), or could
     /// not be inspected at all. Input injected by this process never reaches
@@ -185,7 +218,7 @@ pub fn root_window_at(pos: Pos) -> HWND {
 pub fn inspect_process(pid: u32) -> Process {
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return Process { exe: String::new(), protected: true };
+            return Process { created: 0, exe: String::new(), protected: true };
         };
         let mut buffer = [0u16; 1024];
         let mut len = buffer.len() as u32;
@@ -199,21 +232,112 @@ pub fn inspect_process(pid: u32) -> Process {
         .map(|_| String::from_utf16_lossy(&buffer[..len as usize]))
         .and_then(|path| path.rsplit('\\').next().map(str::to_lowercase))
         .unwrap_or_default();
-        let protected = integrity_level(handle).is_none_or(|level| level > own_integrity());
+        let mut birth = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        let created = if GetProcessTimes(handle, &mut birth, &mut exit, &mut kernel, &mut user).is_ok() {
+            (u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime)
+        } else {
+            0
+        };
+        let protected = exe.is_empty() || created == 0
+            || integrity_level(handle).is_none_or(|level| level >= 0x3000 || level > own_integrity());
         let _ = CloseHandle(handle);
-        Process { exe, protected }
+        Process { created, exe, protected }
     }
 }
 
+fn gui_thread(hwnd: HWND) -> Option<GUITHREADINFO> {
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, None);
+        if thread == 0 {
+            return None;
+        }
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(thread, &mut info).ok()?;
+        Some(info)
+    }
+}
+
+pub fn focused(hwnd: HWND) -> Option<isize> {
+    let focus = gui_thread(hwnd)?.hwndFocus;
+    if focus.0.is_null() || unsafe { GetAncestor(focus, GA_ROOT) } != hwnd {
+        return None;
+    }
+    Some(focus.0 as isize)
+}
+
+/// Only process and window metadata. This runs off the mouse hook.
 pub fn describe_window(hwnd: HWND) -> Option<WindowInfo> {
-    if hwnd.0.is_null() {
+    let pid = window_pid(hwnd);
+    if pid == 0 {
+        return None;
+    }
+    let process = inspect_process(pid);
+    if process.protected {
         return None;
     }
     Some(WindowInfo {
         hwnd: hwnd.0 as isize,
-        exe: inspect_process(window_pid(hwnd)).exe,
+        pid,
+        created: process.created,
+        exe: process.exe,
         class: class_name(hwnd),
+        focus: 0,
+        rule: Default::default(),
     })
+}
+
+impl WindowInfo {
+    pub fn still_focused(&self) -> bool {
+        let hwnd = self.handle();
+        if unsafe { GetForegroundWindow() } != hwnd || window_pid(hwnd) != self.pid
+            || focused(hwnd) != Some(self.focus)
+        {
+            return false;
+        }
+        let process = inspect_process(self.pid);
+        let control = HWND(self.focus as _);
+        if window_pid(control) != self.pid { return false; }
+        let class = class_name(control).to_ascii_lowercase();
+        let password = (class == "edit" || class.starts_with("richedit"))
+            && unsafe { GetWindowLongW(control, GWL_STYLE) } & ES_PASSWORD != 0;
+        !password && !process.protected && process.created == self.created && process.exe == self.exe
+            && unsafe { GetForegroundWindow() } == hwnd && focused(hwnd) == Some(self.focus)
+    }
+}
+
+/// Keyboard invocations belong with the caret or focused application, even
+/// when the mouse has been left on another monitor.
+pub fn keyboard_anchor(hwnd: HWND) -> Pos {
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if let Some(info) = gui_thread(hwnd)
+            && !info.hwndCaret.0.is_null()
+            && GetAncestor(info.hwndCaret, GA_ROOT) == hwnd
+        {
+            let mut point = POINT { x: info.rcCaret.left, y: info.rcCaret.bottom };
+            if ClientToScreen(info.hwndCaret, &mut point).as_bool()
+                && MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) == monitor
+            {
+                return Pos::new(point.x, point.y);
+            }
+        }
+        if let Some(mut area) = monitor_rect(monitor) {
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_ok() {
+                area.left = area.left.max(rect.left);
+                area.right = area.right.min(rect.right);
+                area.top = area.top.max(rect.top);
+                area.bottom = area.bottom.min(rect.bottom);
+            }
+            if area.right > area.left && area.bottom > area.top {
+                return Pos::new(area.left + (area.right-area.left)/2, area.top + (area.bottom-area.top)/3);
+            }
+        }
+    }
+    cursor_pos()
 }
 
 fn own_integrity() -> u32 {

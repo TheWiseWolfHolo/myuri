@@ -25,10 +25,9 @@ pub fn is_file_view(window: &WindowInfo) -> bool {
         && (is_desktop(window) || matches!(window.class.as_str(), "CabinetWClass" | "ExploreWClass"))
 }
 
-/// Paths of the selected items; empty when nothing is selected or the shell
-/// could not be asked. Requires COM to be initialized on the calling thread.
-pub fn selected_files(window: &WindowInfo) -> Vec<PathBuf> {
-    unsafe { browser_for(window).and_then(|browser| selection(&browser)) }.unwrap_or_default()
+/// Do not collapse inaccessible items and an empty selection into one case.
+pub fn selected_files(window: &WindowInfo) -> Option<(Vec<PathBuf>, bool)> {
+    unsafe { browser_for(window).and_then(|browser| selection(&browser)) }
 }
 
 unsafe fn browser_for(window: &WindowInfo) -> Option<IShellBrowser> {
@@ -79,12 +78,13 @@ unsafe fn top_level_browser(object: &impl Interface) -> Option<IShellBrowser> {
     }
 }
 
-unsafe fn selection(browser: &IShellBrowser) -> Option<Vec<PathBuf>> {
+unsafe fn selection(browser: &IShellBrowser) -> Option<(Vec<PathBuf>, bool)> {
     unsafe {
         let view = browser.QueryActiveShellView().ok()?.cast::<IFolderView>().ok()?;
         let items: IShellItemArray = view.Items(SVGIO_SELECTION).ok()?;
         let mut paths = Vec::new();
-        for index in 0..items.GetCount().ok()? {
+        let count = items.GetCount().ok()?;
+        for index in 0..count.min(1024) {
             // Virtual items such as "This PC" have no file system path.
             let Ok(name) = items.GetItemAt(index).and_then(|item| item.GetDisplayName(SIGDN_FILESYSPATH))
             else {
@@ -95,6 +95,7 @@ unsafe fn selection(browser: &IShellBrowser) -> Option<Vec<PathBuf>> {
             }
             CoTaskMemFree(Some(name.0.cast()));
         }
-        Some(paths)
+        let incomplete = paths.len() != count as usize;
+        Some((paths, incomplete))
     }
 }

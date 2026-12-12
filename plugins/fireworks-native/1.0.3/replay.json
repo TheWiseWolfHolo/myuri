@@ -1,0 +1,398 @@
+{
+  "kind": "chat",
+  "controls": [
+    "accounts/fireworks/models/minimax-m3"
+  ],
+  "cases": [
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/minimax-m3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/gpt-oss-120b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/kimi-k3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/deepseek-v4-pro",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "accounts/fireworks/models/glm-5.3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

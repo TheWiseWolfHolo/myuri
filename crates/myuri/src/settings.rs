@@ -38,6 +38,7 @@ use crate::secrets;
 use crate::theme::{self, Palette};
 use crate::updates::{self, ReleaseStatus};
 
+mod changes;
 mod speech_form;
 mod catalog_form;
 use speech_form::SpeechInputs;
@@ -52,6 +53,7 @@ enum Tab {
     History,
     Sync,
     Tools,
+    Plugins,
 }
 
 impl Tab {
@@ -90,6 +92,7 @@ impl Tab {
             Self::History => "history",
             Self::Sync => "sync",
             Self::Tools => "tools",
+            Self::Plugins=>"plugins",
         }
     }
 
@@ -103,13 +106,14 @@ impl Tab {
             "history" => Self::History,
             "sync" => Self::Sync,
             "tools" => Self::Tools,
+            "plugins"=>Self::Plugins,
             _ => return None,
         })
     }
 
     /// The page is a view of its own instead of a list and a form.
     fn own_page(self) -> bool {
-        matches!(self, Self::History | Self::Sync | Self::Tools)
+        matches!(self, Self::History | Self::Sync | Self::Tools | Self::Plugins)
     }
 }
 
@@ -172,6 +176,7 @@ struct ChannelRow<'a> {
     icon: &'a str,
     enabled: bool,
     model_count: usize,
+    has_headers: bool,
     keys: &'a [KeyNote],
     strategy: KeyStrategy,
     vertex: bool,
@@ -213,6 +218,34 @@ pub struct SettingsView {
     history: Entity<crate::historyview::HistoryView>,
     sync: Entity<crate::syncview::SyncView>,
     tools_page: Entity<crate::toolsview::ToolsView>,
+    plugins_page: Entity<crate::plugins::view::PluginsView>,
+    adapters:Vec<myuri_core::plugins::PluginInfo>,
+    local_only:bool,
+    show_adapters:bool,
+    adapter_search:Entity<InputState>,
+    plugin:Option<String>,
+    addresses_confirmed:Option<String>,
+    key_read_error:Option<String>,
+    remove_all_keys:bool,
+    original_key:Option<String>,
+    extra_keys:Vec<(&'static str,&'static str,Entity<InputState>)>,
+    target_language:Entity<InputState>,
+    style:Entity<InputState>,
+    glossary:Entity<TextareaState>,
+    set_chat_default:bool,
+    old_model:Entity<InputState>,new_model:Entity<InputState>,replacement:Option<String>,
+    pattern:Entity<InputState>,
+    temperature:Entity<InputState>,
+    window_width:Entity<InputState>,
+    window_height:Entity<InputState>,
+    start_topmost:bool,
+    dismiss_on_blur:bool,
+    window_options:bool,
+    auto_send:Vec<ContentKind>,
+    preview_stock:bool,
+    original_prompt:Option<String>,
+    form_snapshot:Option<[u8;32]>,
+    discard:Option<(String,Option<[u8;32]>)>,
     /// The open assistant's MCP servers, skills, and accepted content types, as they will be saved.
     tools: Vec<String>,
     skills: Vec<String>,
@@ -350,11 +383,13 @@ impl SettingsView {
         let name = line("助手的名字", window, cx);
         let search = line("搜索", window, cx);
         let channel_search = std::array::from_fn(|_| line("搜索", window, cx));
-        let model_filter = line("筛选上游模型 ID", window, cx);
+        let adapter_search = line("搜索适配名称或 ID", window, cx);
+        let model_filter = line("筛选模型 ID", window, cx);
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 22).placeholder("系统提示词"));
         let mut list = |hint: &'static str| {
             cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 14).placeholder(hint))
         };
+        let glossary=list("每行填写 原词=译法。仅发送本次选区命中的词条。");
         let chat_models = list("一行一个模型 ID");
         let image_models = list("一行一个模型 ID");
         let asr_models = list("一行一个模型名");
@@ -364,6 +399,9 @@ impl SettingsView {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
+            }),
+            cx.subscribe_in(&adapter_search, window, |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) { cx.notify(); }
             }),
             cx.subscribe_in(&model_filter, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -414,13 +452,25 @@ impl SettingsView {
         let mut view = Self {
             history,
             sync,
-            tools_page,
+            set_chat_default:false,
+            old_model:line("原渠道/模型",window,cx),new_model:line("新渠道/模型",window,cx),replacement:None,
+            tools_page,glossary,original_prompt:None,auto_send:Vec::new(),preview_stock:false,form_snapshot:None,discard:None,
+            pattern:line("只在未搜索时优先匹配",window,cx),
+            temperature:line("跟随模型，或填写 0–2",window,cx),
+            window_width:line("宽度",window,cx),window_height:line("高度",window,cx),
+            start_topmost:false,dismiss_on_blur:false,window_options:false,
+            plugins_page:cx.new(|cx|crate::plugins::view::PluginsView::new(theme::palette(dark),cx)),
+            local_only:false,adapter_search,show_adapters:false,adapters:Vec::new(),plugin:None,addresses_confirmed:None,key_read_error:None,remove_all_keys:false,original_key:None,
+            extra_keys:[("blank","空白提问"),("clipboard","使用剪贴板"),("clipboard_ocr","剪贴板 OCR"),("translate","直接翻译"),("explain","直接解释"),("repeat","沿用上次动作"),("recall","召回即时结果")].into_iter()
+                .map(|(k,label)|(k,label,line("留空不启用",window,cx))).collect(),
+            target_language:line("自动判断",window,cx),
+            style:line("如 保留原来的语气，尽量少改",window,cx),
             tools: Vec::new(),
             skills: Vec::new(),
             input: Vec::new(),
             server_names: Vec::new(),
             skill_names: Vec::new(),
-            catalog: std::sync::Arc::new(models::load(&dir)),
+            catalog: models::shared(&dir),
             catalog_updated: models::updated_at(&dir),
             catalog_refreshing: false,
             catalog_notice: None,
@@ -526,6 +576,7 @@ impl SettingsView {
 
     /// Read everything from disk again and refill the forms.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.local_only = crate::privacy::local_only();
         let mut problems = Vec::new();
         match config::load_assistants(&self.dir) {
             Ok(assistants) => self.assistants = assistants,
@@ -564,11 +615,20 @@ impl SettingsView {
         let default_model = self.settings.models.get("default").cloned().unwrap_or_default();
         self.default_model.update(cx, |input, cx| input.set_value(default_model, window, cx));
         self.hotkey.update(cx, |input, cx| input.set_value(hotkey, window, cx));
+        for (key,_,input) in &self.extra_keys {
+            let written=self.settings.hotkey.bindings().into_iter().find(|(k,_)|k==key).unwrap().1.to_string();
+            input.update(cx,|field,cx|field.set_value(written,window,cx));
+        }
+        self.target_language.update(cx,|field,cx|field.set_value(self.settings.preferences.target_language.clone(),window,cx));
+        self.style.update(cx,|field,cx|field.set_value(self.settings.preferences.style.clone(),window,cx));
+        let terms=self.settings.preferences.glossary.iter().map(|(k,v)|format!("{k}\t{v}")).collect::<Vec<_>>().join("\n");
+        self.glossary.update(cx,|input,cx|input.set_value(terms,window,cx));
         self.apply_theme(self.settings.panel.theme, window, cx);
         self.speech_asr = self.settings.speech.asr.clone();
         self.speech_tts = self.settings.speech.tts.clone();
         self.autostart_status = autostart::status();
         self.catalog_updated = models::updated_at(&self.dir);
+        self.loaded_form(cx);
         cx.notify();
     }
 
@@ -585,7 +645,17 @@ impl SettingsView {
         self.picker_open = false;
         self.picker = None;
         let Some(assistant) = self.assistants.get(self.assistant).cloned() else { return };
-        let prompt = config::load_prompt(&self.dir, &assistant);
+        self.auto_send=assistant.send.clone();
+        self.preview_stock=false;
+        self.window_width.update(cx,|field,cx|field.set_value(assistant.window.width.to_string(),window,cx));
+        self.window_height.update(cx,|field,cx|field.set_value(assistant.window.height.to_string(),window,cx));
+        self.start_topmost = assistant.window.pinned;
+        self.dismiss_on_blur = assistant.window.close_on_blur;
+        self.window_options = false;
+        self.pattern.update(cx,|field,cx|field.set_value(assistant.pattern.clone().unwrap_or_default(),window,cx));
+        self.temperature.update(cx,|field,cx|field.set_value(assistant.temperature.map(|v|v.to_string()).unwrap_or_default(),window,cx));
+        self.original_prompt=config::try_prompt(&self.dir,&assistant).ok().and_then(|_|fs::read_to_string(self.dir.join(assistant.prompt_path())).ok());
+        let prompt=self.original_prompt.as_ref().map(|s|s.trim_start_matches('\u{feff}').to_string()).unwrap_or_default();
         self.tools = assistant.tools.clone();
         self.skills = assistant.skills.clone();
         self.input = assistant.input.clone();
@@ -597,6 +667,7 @@ impl SettingsView {
         self.prompt.update(cx, |input, cx| input.set_value(prompt, window, cx));
         self.enabled = assistant.enabled;
         self.reasoning = assistant.reasoning;
+        if self.tab==Tab::Assistants{self.loaded_form(cx);}
     }
 
     /// After switching pages, show a provider that belongs on the page.
@@ -606,7 +677,7 @@ impl SettingsView {
                 ChannelRow {
                     id: &$p.id, name: &$p.name, group: &$p.group, base_url: &$p.base_url,
                     icon: &$p.icon, enabled: $p.enabled, model_count: $count,
-                    keys: &$p.keys, strategy: $p.key_strategy, vertex: $vertex,
+                    has_headers: !$p.headers.is_empty(), keys: &$p.keys, strategy: $p.key_strategy, vertex: $vertex,
                 }
             };
         }
@@ -678,7 +749,22 @@ impl SettingsView {
         self.strategy = strategy;
         self.provider_enabled = enabled;
         self.vertex = vertex;
-        let stored = secrets::read_in(self.tab.namespace(), &id).unwrap_or_default();
+        self.show_adapters=false;
+        self.addresses_confirmed=None;
+        self.set_chat_default=false;
+        self.replacement=None;
+        self.plugin=match self.tab {
+            Tab::Chat=>self.providers[index].plugin.clone(),
+            Tab::Images=>self.image_providers[index].plugin.clone(),
+            Tab::Speech=>self.speech_providers[index].plugin.clone(),
+            _=>None,
+        };
+        if self.adapters.is_empty(){self.adapters=myuri_core::plugins::list();}
+        let read=secrets::try_read_in(self.tab.namespace(),&id);
+        self.key_read_error=read.as_ref().err().cloned();
+        self.remove_all_keys=false;
+        let stored=read.ok().flatten().unwrap_or_default();
+        self.original_key=(!stored.is_empty()).then(||myuri_core::plugins::digest(stored.as_bytes()));
         self.stored_keys = if vertex { usize::from(!stored.is_empty()) } else { llm::split_keys(&stored).len() };
         self.key_rows = if vertex {
             Vec::new()
@@ -698,18 +784,6 @@ impl SettingsView {
                 })
                 .collect()
         };
-    }
-
-    /// Write `updated` to `file` if `check` accepts it.
-    fn write_checked(
-        &self,
-        file: &str,
-        updated: Result<String, String>,
-        check: impl Fn(&str) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let updated = updated?;
-        check(&updated)?;
-        fs::write(self.dir.join(file), updated).map_err(|error| error.to_string())
     }
 
     fn finish(&mut self, outcome: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -743,10 +817,20 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let renamed = Assistant { name: name.clone(), ..assistant.clone() };
+        let temperature=read(&self.temperature);
+        let temperature=if temperature.is_empty(){Field::Absent}else{match temperature.parse::<f64>(){
+            Ok(v) if (0.0..=2.0).contains(&v)=>Field::Float(v),
+            _=>{self.status=Some((false,"温度应在 0 到 2 之间".into()));cx.notify();return;}
+        }};
         let input: Vec<String> = self.input.iter().map(|kind| kind.as_str().to_string()).collect();
         let changes = [
             ("name", Field::Text(name.clone())),
+            ("id",Field::Text(assistant.stable_id())),
+            ("task",Field::Text(assistant.task().into())),
+            ("send",Field::ExplicitList(self.auto_send.iter().map(|k|k.as_str().to_owned()).collect())),
+            ("match",Field::optional(&read(&self.pattern))),
+            ("temperature",temperature),
+            ("prompt",if assistant.prompt.is_some() || assistant.name!=name {Field::Text(assistant.prompt_path())}else{Field::Absent}),
             ("input", Field::List(input)),
             ("tools", Field::List(self.tools.clone())),
             ("skills", Field::List(self.skills.clone())),
@@ -759,29 +843,10 @@ impl SettingsView {
             }),
         ];
         let prompt = self.prompt.read(cx).value().to_string();
-        let outcome = fs::read_to_string(self.dir.join(config::ASSISTANTS_FILE))
-            .map_err(|error| error.to_string())
-            .and_then(|source| {
-                let updated = edit::set_entry(&source, "assistant", "name", &assistant.name, &changes);
-                self.write_checked(config::ASSISTANTS_FILE, updated, |text| {
-                    config::parse_assistants(text).map(|_| ())
-                })
-            })
-            .and_then(|()| {
-                let path = self.dir.join(renamed.prompt_path());
-                if let Some(folder) = path.parent() {
-                    let _ = fs::create_dir_all(folder);
-                }
-                fs::write(&path, prompt.trim()).map_err(|error| error.to_string())?;
-                // A prompt file named after the assistant follows the new name.
-                let old = self.dir.join(assistant.prompt_path());
-                if old != path {
-                    let _ = fs::remove_file(old);
-                }
-                Ok(())
-            });
-        self.finish(outcome, window, cx);
-        if let Some(index) = self.assistants.iter().position(|assistant| assistant.name == name) {
+        let outcome=self.save_pair(&assistant,&changes,&prompt,cx);
+        let saved=outcome.is_ok();
+        self.finish(outcome,window,cx);
+        if saved && let Some(index) = self.assistants.iter().position(|assistant| assistant.name == name) {
             self.assistant = index;
             self.fill_assistant(window, cx);
         }
@@ -837,36 +902,23 @@ impl SettingsView {
         }).collect();
         let keys = if keys.iter().all(Vec::is_empty) { Field::Absent } else { Field::Table(keys) };
         changes.push(("keys", keys));
+        changes.push(("plugin",self.plugin.clone().map(Field::Text).unwrap_or(Field::Absent)));
+        if self.tab==Tab::Chat {changes.push(("vertex",if self.vertex {Field::Flag(true)}else{Field::Absent}));}
         match self.tab {
             Tab::Images => {
                 let models = lines_of(&self.image_models, cx);
-                let spec = ImageSpec::for_model(self.image_api, models.first().map(String::as_str).unwrap_or(""));
-                let keep_pair = |value: &str, allowed: &[(&str, &str)]| {
-                    if allowed.iter().any(|(option, _)| *option == value) {
-                        Field::optional(value)
-                    } else {
-                        Field::Absent
-                    }
-                };
-                let keep_str = |value: &str, allowed: &[&str]| {
-                    if allowed.contains(&value) {
-                        Field::optional(value)
-                    } else {
-                        Field::Absent
-                    }
-                };
                 changes.extend([
                     ("api", Field::Text(self.image_api.as_str().into())),
                     ("models", Field::List(models)),
                     ("vertex", if self.vertex { Field::Flag(true) } else { Field::Absent }),
-                    ("default_size", keep_pair(&self.image_size, spec.sizes)),
-                    ("default_resolution", keep_str(&self.image_resolution, spec.resolutions)),
-                    ("default_quality", keep_pair(&self.image_quality, spec.qualities)),
-                    ("default_format", keep_str(&self.image_format, spec.formats)),
+                    ("default_size", Field::optional(&self.image_size)),
+                    ("default_resolution", Field::optional(&self.image_resolution)),
+                    ("default_quality", Field::optional(&self.image_quality)),
+                    ("default_format", Field::optional(&self.image_format)),
                 ]);
             }
             Tab::Speech => {
-                let options = self.speech_inputs.options(self.speech_api, cx)?;
+                let options = self.speech_inputs.options(self.speech_api, self.plugin.as_deref(), cx)?;
                 let number = |value: Option<f32>| value.map_or(Field::Absent, |n| Field::Float(f64::from(n)));
                 changes.extend([
                     ("api", Field::Text(self.speech_api.as_str().into())),
@@ -901,7 +953,16 @@ impl SettingsView {
         let Some(provider) = self.channel_row() else { return };
         let id = provider.id.to_string();
         let new_id = Self::read_input(&self.provider_id, cx);
-        let outcome = self.write_provider(&id, &new_id, provider.vertex, cx);
+        let was_vertex=provider.vertex;
+        let dest=secrets::destination(&self.draft_url(cx),self.vertex);
+        let old=secrets::destination(provider.base_url,was_vertex);
+        if (self.original_key.is_some() || provider.has_headers) && dest!=old && self.addresses_confirmed.as_ref()!=Some(&dest){
+            self.addresses_confirmed=Some(dest);
+            self.status=Some((false,"地址或认证方式改变。核对新接收方，再点保存确认绑定。切换认证类型须填写新凭据。".into()));
+            cx.notify();
+            return;
+        }
+        let outcome = self.write_provider(&id, &new_id, was_vertex, cx);
         let saved = outcome.is_ok();
         self.finish(outcome, window, cx);
         if saved && id != new_id {
@@ -914,10 +975,14 @@ impl SettingsView {
             return Err("渠道 id 只能用字母、数字、-、_ 和 .".into());
         }
         let renaming = old != new;
-        if renaming && self.channel_rows().iter().any(|other| other.id == new) {
+        if renaming && self.channel_rows().iter().any(|other| other.id!=old && other.id.to_lowercase()==new.to_lowercase()) {
             return Err(format!("已经有叫“{new}”的渠道了"));
         }
         let (secret, notes) = self.draft_keys(cx);
+        if let Some(reason)=&self.key_read_error { return Err(format!("未修改凭据。{reason}。请用 myuri key 重新绑定后再保存")); }
+        if was_vertex && !self.vertex && self.stored_keys>0 && secret.as_ref().is_none_or(String::is_empty) {
+            return Err("切换到 API 密钥需要填写新密钥，原服务账号仍保留".into());
+        }
         if self.vertex && !was_vertex && secret.is_none() && self.stored_keys > 0 {
             return Err("切换到 Vertex 时请填写服务账号 JSON".into());
         }
@@ -925,6 +990,14 @@ impl SettingsView {
         let file = self.tab.provider_file();
         let read = |file| fs::read_to_string(self.dir.join(file)).map_err(|error| error.to_string());
         let source = read(file)?;
+        let current=source.trim_start_matches('\u{feff}');
+        let stale=match self.tab {
+            Tab::Chat=>config::parse_providers(current)?!=self.providers,
+            Tab::Images=>config::parse_image_providers(current)?!=self.image_providers,
+            Tab::Speech=>config::parse_speech_providers(current)?!=self.speech_providers,
+            _=>true,
+        };
+        if stale{return Err("其他窗口修改了渠道，请重新打开设置核对后再保存".into())}
         let mut writes = Vec::new();
         let renamed = match (self.tab, renaming) {
             (Tab::Chat, true) => {
@@ -950,41 +1023,53 @@ impl SettingsView {
             _ => source.clone(),
         };
         let updated = edit::set_entry(&renamed, "provider", "id", new, &changes)?;
+        if self.tab==Tab::Chat && self.set_chat_default {
+            let first=lines_of(&self.chat_models,cx).into_iter().next().ok_or("请先选择一个对话模型")?;
+            if !self.provider_enabled{return Err("不能将停用的渠道设为默认".into())}
+            if let Some((_,_,contents))=writes.iter_mut().find(|(name,_,_)|*name==config::SETTINGS_FILE){
+                *contents=edit::set_setting(contents,"models","default",Field::Text(format!("{new}/{first}")))?;
+            }else{
+                let before=read(config::SETTINGS_FILE)?;
+                let after=edit::set_setting(&before,"models","default",Field::Text(format!("{new}/{first}")))?;
+                writes.push((config::SETTINGS_FILE,before,after));
+            }
+        }
         writes.insert(0, (file, source, updated));
         for (file, _, updated) in &writes {
             Self::check_file(file, updated)?;
         }
 
         let namespace = self.tab.namespace();
-        let previous = secrets::read_in(namespace, new);
-        let secret = if renaming && secret.is_none() { secrets::read_in(namespace, old) } else { secret };
-        let set_key = |id, value: Option<&str>| match value {
-            Some(key) if !key.is_empty() => secrets::write_in(namespace, id, key),
-            _ => secrets::delete_in(namespace, id).map(|_| ()),
+        let edit = edit::ProfileEdit::begin(&self.dir)?;
+        let old_value=secrets::try_read_in(namespace,old)?;
+        if old_value.as_ref().map(|k|myuri_core::plugins::digest(k.as_bytes()))!=self.original_key{
+            return Err("凭据已在别处变更，请重新打开渠道后编辑".into());
+        }
+        let separate=renaming && old.to_lowercase()!=new.to_lowercase();
+        if separate && secrets::has_record(namespace,new)? {return Err("目标名称已有凭据，未覆盖".into())}
+        let previous=if separate {None}else{old_value.clone()};
+        let original=self.channel_row().ok_or("原渠道已移除")?;
+        let old_binding=secrets::destination(original.base_url,was_vertex);
+        let next_binding=secrets::destination(&self.draft_url(cx),self.vertex);
+        let next=match secret {
+            Some(s) if !s.is_empty()=>Some(s),
+            _ if self.remove_all_keys=>None,
+            _=>old_value,
         };
-        let key_changed = renaming || secret.is_some();
-        if key_changed {
-            set_key(new, secret.as_deref())?;
-        }
-        for (index, (file, _, updated)) in writes.iter().enumerate() {
-            if let Err(error) = fs::write(self.dir.join(file), updated) {
-                let mut failures = Vec::new();
-                for (file, original, _) in writes[..=index].iter().rev() {
-                    if let Err(error) = fs::write(self.dir.join(file), original) {
-                        failures.push(format!("{file}：{error}"));
-                    }
-                }
-                if key_changed
-                    && let Err(error) = set_key(new, previous.as_deref())
-                {
-                    failures.push(error);
-                }
-                return Err(if failures.is_empty() { error.to_string() } else {
-                    format!("{error}。恢复原配置失败：{}", failures.join("；"))
-                });
+        let set_key = |value:Option<&str>,binding:String|match value {
+            Some(key)=>secrets::write_bound(namespace,new,key,binding),
+            None=>secrets::delete_in(namespace,new).map(|_|()),
+        };
+        let key_changed=next!=previous || next.is_some() && next_binding!=old_binding;
+        if key_changed {set_key(next.as_deref(),next_binding)?;}
+        let planned=writes.iter().map(|(file,old,new)|edit::Change{name:file,before:Some(old.as_bytes()),after:new.as_bytes()}).collect::<Vec<_>>();
+        if let Err(error)=edit.publish(&planned){
+            if key_changed && let Err(rollback)=set_key(previous.as_deref(),old_binding) {
+                return Err(format!("{error}。凭据回滚失败，{rollback}"));
             }
+            return Err(error);
         }
-        if renaming && !old.eq_ignore_ascii_case(new) {
+        if separate {
             secrets::delete_in(namespace, old)?;
         }
         Ok(())
@@ -1000,10 +1085,22 @@ impl SettingsView {
         };
         let outcome = match hold {
             Err(_) => Err("长按时长要写一个整数，单位是毫秒".to_string()),
-            Ok(hold) => fs::read_to_string(self.dir.join(config::SETTINGS_FILE))
-                .map_err(|error| error.to_string())
-                .and_then(|source| edit::set_setting(&source, "gesture", "hold_ms", Field::Number(hold)))
+            Ok(hold) => self.rewrite(config::SETTINGS_FILE,|source| {
+                let existing=config::parse_settings(source.trim_start_matches('\u{feff}'))?;
+                if existing!=self.settings{return Err("通用设置在其他窗口发生变化，请重新打开核对".into())}
+                edit::set_setting(&source, "gesture", "hold_ms", Field::Number(hold))
                 .and_then(|source| edit::set_setting(&source, "hotkey", "panel", Field::Text(hotkey)))
+                .and_then(|mut source|{
+                    for (key,_,input) in &self.extra_keys {
+                        source=edit::set_setting(&source,"hotkey",key,Field::optional(&Self::read_input(input,cx)))?;
+                    }
+                    let glossary=changes::terms(&self.glossary.read(cx).value())?;
+                    source=edit::set_setting(&source,"preferences","glossary",glossary)?;
+                    for (key,input) in [("target_language",&self.target_language),("style",&self.style)] {
+                        source=edit::set_setting(&source,"preferences",key,Field::optional(&Self::read_input(input,cx)))?;
+                    }
+                    Ok(source)
+                })
                 .and_then(|source| {
                     let model = self.default_model.read(cx).value().trim().to_string();
                     edit::set_setting(&source, "models", "default", Field::optional(&model))
@@ -1016,12 +1113,8 @@ impl SettingsView {
                     let field = self.speech_tts.clone().map(Field::Text).unwrap_or(Field::Absent);
                     edit::set_setting(&source, "speech", "tts", field)
                 })
-                .and_then(|source| {
-                    let updated = edit::set_setting(&source, "panel", "theme", Field::Text(theme.into()));
-                    self.write_checked(config::SETTINGS_FILE, updated, |text| {
-                        config::parse_settings(text).map(|_| ())
-                    })
-                }),
+                .and_then(|source|edit::set_setting(&source,"panel","theme",Field::Text(theme.into())))
+            }),
         };
         self.finish(outcome, window, cx);
     }
@@ -1033,7 +1126,9 @@ impl SettingsView {
         change: impl FnOnce(String) -> Result<String, String>,
     ) -> Result<(), String> {
         let source = fs::read_to_string(self.dir.join(file)).map_err(|error| error.to_string())?;
-        self.write_checked(file, change(source), |text| Self::check_file(file, text))
+        let updated=change(source.clone())?;
+        Self::check_file(file,&updated)?;
+        edit::publish(&self.dir,&[edit::Change{name:file,before:Some(source.as_bytes()),after:updated.as_bytes()}])
     }
 
     fn check_file(file: &str, text: &str) -> Result<(), String> {
@@ -1053,6 +1148,7 @@ impl SettingsView {
         if let Some(index) = self.channel_rows().iter().position(|provider| provider.id == id) {
             self.selected_channels[channel] = index;
             self.fill_provider(window, cx);
+            self.loaded_form(cx);
         }
     }
 
@@ -1167,9 +1263,36 @@ impl SettingsView {
         if !self.armed(format!("provider:{id}"), cx) {
             return;
         }
-        let outcome = self
-            .rewrite(self.tab.provider_file(), |source| edit::remove_entry(&source, "provider", "id", &id))
-            .and_then(|()| secrets::delete_in(self.tab.namespace(), &id).map(|_| ()));
+        let outcome=(||{
+            let namespace=self.tab.namespace();
+            let edit = edit::ProfileEdit::begin(&self.dir)?;
+            if !self.channel_users(&id).map_err(|e|e.to_string())?.is_empty(){
+                return Err("确认期间其他配置开始使用此渠道，未删除".into());
+            }
+            let current=secrets::try_read_in(namespace,&id)?;
+            if current.as_ref().map(|v|myuri_core::plugins::digest(v.as_bytes()))!=self.original_key{
+                return Err("确认期间凭据已变化，未删除".into());
+            }
+            let file=self.tab.provider_file();
+            let original=fs::read_to_string(self.dir.join(file)).map_err(|e|e.to_string())?;
+            let source=original.trim_start_matches('\u{feff}');
+            let same=match self.tab{
+                Tab::Chat=>config::parse_providers(source)?==self.providers,
+                Tab::Images=>config::parse_image_providers(source)?==self.image_providers,
+                Tab::Speech=>config::parse_speech_providers(source)?==self.speech_providers,
+                _=>false
+            };
+            if !same{return Err("确认期间渠道设置已变化，未删除".into())}
+            let next=edit::remove_entry(&original,"provider","id",&id)?;
+            Self::check_file(file,&next)?;
+            edit.publish(&[edit::Change{name:file,before:Some(original.as_bytes()),after:next.as_bytes()}])?;
+            if let Err(reason)=secrets::delete_in(namespace,&id){
+                edit.publish(&[edit::Change{name:file,before:Some(next.as_bytes()),after:original.as_bytes()}])
+                    .map_err(|rollback|format!("删除凭据失败，{reason}。渠道回滚失败，{rollback}"))?;
+                return Err(reason);
+            }
+            Ok(())
+        })();
         self.finish(outcome, window, cx);
     }
 
@@ -1266,13 +1389,23 @@ impl SettingsView {
     /// Add an entry for the page that is open: an assistant, or a provider
     /// set up for chat, pictures or speech.
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_leave("new".into(),cx){return;}
         let numbered = |base: &str, taken: &dyn Fn(&str) -> bool| {
             (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|name| !taken(name)).unwrap_or_default()
         };
         if self.tab == Tab::Assistants {
             let name = numbered("新助手", &|name| self.assistants.iter().any(|a| a.name == name));
-            let entry = format!("\n[[assistant]]\nname = {name:?}\nicon = \"sparkles\"\n");
-            let outcome = self.rewrite(config::ASSISTANTS_FILE, |source| Ok(format!("{}\n{entry}", source.trim_end())));
+            let id=uuid::Uuid::new_v4().to_string();
+            let prompt=format!("prompts/{id}.md");
+            let entry=format!("\n[[assistant]]\nid = {id:?}\nname = {name:?}\nprompt = {prompt:?}\nicon = \"sparkles\"\n");
+            let outcome=fs::read_to_string(self.dir.join(config::ASSISTANTS_FILE)).map_err(|e|e.to_string()).and_then(|source|{
+                let next=format!("{}\n{entry}",source.trim_end());
+                Self::check_file(config::ASSISTANTS_FILE,&next)?;
+                edit::publish(&self.dir,&[
+                    edit::Change{name:&prompt,before:None,after:b""},
+                    edit::Change{name:config::ASSISTANTS_FILE,before:Some(source.as_bytes()),after:next.as_bytes()}
+                ])
+            });
             self.finish(outcome, window, cx);
             if let Some(index) = self.assistants.iter().position(|assistant| assistant.name == name) {
                 self.assistant = index;
@@ -1313,14 +1446,25 @@ impl SettingsView {
         Self::read_input(&self.base_url, cx).trim_end_matches('/').to_string()
     }
 
+    fn check_draft_endpoint(&self,cx:&App)->Result<(),String>{
+        if let Some(reason)=&self.key_read_error {return Err(reason.clone())}
+        let row=self.channel_row().ok_or("未选择渠道")?;
+        if (self.original_key.is_some() || row.has_headers) && (row.base_url.trim_end_matches('/')!=self.draft_url(cx) || row.vertex!=self.vertex){
+            return Err("请先核对并保存新地址和认证方式，再连接服务".into());
+        }
+        Ok(())
+    }
+
     fn speech_draft(&self, cx: &App) -> Result<(SpeechProvider, Option<String>), String> {
+        self.check_draft_endpoint(cx)?;
         let index = self.selected_channels[2];
         let mut draft = self.speech_providers.get(index).cloned()
             .ok_or_else(|| "没有选中的语音渠道".to_string())?;
-        let options = self.speech_inputs.options(self.speech_api, cx)?;
+        let options = self.speech_inputs.options(self.speech_api, self.plugin.as_deref(), cx)?;
         let (stored, keys) = self.draft_keys(cx);
         draft.base_url = self.draft_url(cx);
         draft.api = self.speech_api;
+        draft.plugin=self.plugin.clone();
         draft.keys = keys;
         draft.key_strategy = self.strategy;
         draft.voice = Self::read_input(&self.voice, cx);
@@ -1336,9 +1480,8 @@ impl SettingsView {
     }
 
     fn fetch(&mut self, cx: &mut Context<Self>) {
-        if self.fetching {
-            return;
-        }
+        if self.fetching {return;}
+        if let Err(reason)=self.check_draft_endpoint(cx){self.status=Some((false,reason));cx.notify();return;}
         let Some(channel) = self.tab.channel() else { return };
         let index = self.selected_channels[channel];
         let (mut stored, keys) = self.draft_keys(cx);
@@ -1349,6 +1492,8 @@ impl SettingsView {
                 let Some(mut draft) = self.providers.get(index).cloned() else { return };
                 draft.base_url = url;
                 draft.api = self.api;
+                draft.plugin=self.plugin.clone();
+                draft.vertex=self.vertex;
                 draft.models = lines_of(&self.chat_models, cx);
                 draft.key_strategy = strategy;
                 draft.keys = keys;
@@ -1363,6 +1508,7 @@ impl SettingsView {
                 }
                 draft.base_url = url;
                 draft.api = self.image_api;
+                draft.plugin=self.plugin.clone();
                 draft.models = lines_of(&self.image_models, cx);
                 draft.vertex = self.vertex;
                 draft.key_strategy = strategy;
@@ -1444,6 +1590,9 @@ impl SettingsView {
         let Some(Ok(upstream)) = &self.fetched else {
             return;
         };
+        if !upstream.complete {
+            self.status=Some((false,"列表只代表部分分页或账户，只能追加模型".into()));cx.notify();return;
+        }
         let current = self.current_models(cx);
         let mut next: Vec<String> = current
             .iter()
@@ -1512,7 +1661,7 @@ impl SettingsView {
                 this.catalog_refreshing = false;
                 match outcome {
                     Ok(count) => {
-                        this.catalog = std::sync::Arc::new(models::load(&this.dir));
+                        this.catalog = models::shared(&this.dir);
                         this.catalog_updated = models::updated_at(&this.dir);
                         this.picker = None;
                         this.catalog_notice = Some((true, format!("目录已更新，共 {count} 个模型")));
@@ -1531,12 +1680,16 @@ impl SettingsView {
     }
 
     fn switch_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab!=tab && !self.may_leave(tab.name().to_owned(),cx){return;}
+        if self.tab==tab && !self.tab.own_page(){return;}
+        let restore=matches!(self.tab,Tab::Assistants|Tab::General);
         self.tab = tab;
         self.status = None;
         self.confirm = None;
         self.close_picker(cx);
-        self.fill_provider(window, cx);
-        if tab == Tab::General {
+        if restore { self.reload(window,cx); } else { self.fill_provider(window,cx); }
+        if tab == Tab::General && !restore {
+            self.local_only=crate::privacy::local_only();
             self.autostart_status = autostart::status();
             self.catalog_updated = models::updated_at(&self.dir);
         }
@@ -1545,12 +1698,17 @@ impl SettingsView {
         } else {
             self.history.update(cx, |history, cx| history.close_lightbox(cx));
         }
+        if tab==Tab::Plugins {
+            self.plugins_page.update(cx,|p,cx|p.refresh(cx));
+            self.adapters.clear();
+        }
         if tab == Tab::Tools {
             self.tools_page.update(cx, |tools, cx| tools.refresh(window, cx));
         }
         if tab == Tab::Assistants {
             self.load_tool_names();
         }
+        self.loaded_form(cx);
         self.save_ui_state();
         cx.notify();
     }
@@ -1578,6 +1736,7 @@ impl SettingsView {
         self.history.update(cx, |view, cx| view.set_palette(palette, cx));
         self.sync.update(cx, |view, cx| view.set_palette(palette, cx));
         self.tools_page.update(cx, |view, cx| view.set_palette(palette, cx));
+        self.plugins_page.update(cx, |view,cx|view.set_palette(palette,cx));
         if let Some(picker) = &self.picker {
             picker.update(cx, |picker, cx| {
                 picker.set_palette(palette);
@@ -1595,6 +1754,7 @@ impl SettingsView {
             (Tab::Images, "icons/image.svg", "生图"),
             (Tab::Speech, "icons/audio-lines.svg", "语音"),
             (Tab::Tools, "icons/wrench.svg", "工具"),
+            (Tab::Plugins,"icons/blocks.svg","适配"),
             (Tab::General, "icons/sliders-horizontal.svg", "通用"),
             (Tab::History, "icons/clock.svg", "历史"),
             (Tab::Sync, "icons/cloud-upload.svg", "同步"),
@@ -1628,7 +1788,7 @@ impl SettingsView {
         let query = search.read(cx).value().trim().to_lowercase();
         let found = |text: &str| query.is_empty() || text.to_lowercase().contains(&query);
         let rows: Vec<AnyElement> = match self.tab {
-            Tab::General | Tab::History | Tab::Sync | Tab::Tools => return None,
+            Tab::General | Tab::History | Tab::Sync | Tab::Tools | Tab::Plugins => return None,
             Tab::Assistants => self
                 .assistants
                 .iter()
@@ -1648,6 +1808,7 @@ impl SettingsView {
                         .child(Glyph::of(assistant).render(18.0, tint))
                         .child(div().flex_1().min_w(px(0.0)).truncate().child(assistant.name.clone()))
                         .on_click(cx.listener(move |this, _, window, cx| {
+                            if !this.may_leave(format!("assistant-{index}"),cx){return;}
                             this.assistant = index;
                             this.status = None;
                             this.fill_assistant(window, cx);
@@ -1769,9 +1930,11 @@ impl SettingsView {
                                     .child(provider.model_count.to_string()),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
+                                if !this.may_leave(format!("provider-{channel}-{index}"),cx){return;}
                                 this.selected_channels[channel] = index;
                                 this.status = None;
                                 this.fill_provider(window, cx);
+                                this.loaded_form(cx);
                                 cx.notify();
                             }))
                             .into_any_element(),
@@ -2019,7 +2182,13 @@ impl SettingsView {
         // The levels the bound model accepts; the common ones when unknown.
         let written = self.model.read(cx).value();
         let model = self.resolve_model_field(false, written.trim());
-        let levels = match model.as_ref().and_then(|reference| self.catalog.lookup(&reference.model)) {
+        let info=model.as_ref().and_then(|reference|{
+            let base=self.catalog.lookup_direct(&reference.model);
+            let provider=self.providers.iter().find(|p|p.id==reference.provider)?;
+            myuri_core::plugins::chat(provider.plugin.as_deref(),provider.vertex,provider.api).ok().flatten()
+                .and_then(|a|a.model_info(&reference.model,base)).or_else(||base.cloned())
+        });
+        let levels = match info.as_ref() {
             Some(info) => info.levels(),
             None => vec![Reasoning::None, Reasoning::Low, Reasoning::Medium, Reasoning::High],
         };
@@ -2066,7 +2235,7 @@ impl SettingsView {
             div().flex().flex_wrap().gap(px(6.0)).child(all_types).children(kinds)
         };
         let model_field = self.model_field(false, cx);
-        vec![
+        let mut fields=vec![
             heading(assistant.name.clone(), palette)
                 .child(div().flex_1())
                 .child(self.delete_button(
@@ -2087,8 +2256,11 @@ impl SettingsView {
             field("工具", self.picks(false, cx), palette),
             field("技能", self.picks(true, cx), palette),
             field("提示词", boxed(Textarea::new(&self.prompt).appearance(false), palette), palette),
-            self.footer("save-assistant", cx.listener(|this, _, window, cx| this.save_assistant(window, cx))),
-        ]
+        ];
+        let details=self.extra_assistant(cx);
+        fields.splice(1..1,details);
+        fields.push(self.footer("save-assistant",cx.listener(|this,_,window,cx|this.save_assistant(window,cx))));
+        fields
     }
 
     /// The MCP servers, or the skills, as chips that switch on and off.
@@ -2141,6 +2313,74 @@ impl SettingsView {
             .into_any_element()
     }
 
+    fn adapter_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let current = self.plugin.as_deref().or(self.vertex.then_some("vertex"));
+        let selected = self.adapters.iter().find(|a| Some(a.id.as_str()) == current);
+        let title = selected.map(|a| format!("{} · {}{}", a.name, a.version, if a.enabled {""} else {" · 不可用"}))
+            .unwrap_or_else(|| current.map_or("默认".to_owned(), |id| format!("{id} · 未安装")));
+        let mut header = div().flex().items_center().gap(px(8.0)).flex_wrap()
+            .child(div().text_size(px(13.)).child(title))
+            .child(button("choose-adapter", if self.show_adapters {"收起"} else {"更换"},false,p)
+                .on_click(cx.listener(|this,_,window,cx| {
+                    this.show_adapters = !this.show_adapters;
+                    if this.show_adapters {
+                        this.adapters = myuri_core::plugins::list();
+                        this.adapter_search.update(cx, |s,cx| {
+                            s.set_value("",window,cx);
+                            s.focus(window,cx)
+                        });
+                    }
+                    cx.notify();
+                })));
+        if self.tab == Tab::Chat && selected.is_some_and(|a| a.enabled && a.mapped_models > 0) {
+            header = header.child(button("mapped-models","从适配选择型号",false,p).on_click(cx.listener(|this,_,window,cx|{
+                let Some(id) = &this.plugin else {return};
+                this.fetched = Some(myuri_core::plugins::resolve(id)
+                    .map(|a| Upstream::mapped(&a,&this.current_models(cx))));
+                this.form_generation += 1;
+                this.fetching = false;
+                this.official_vendor = None;
+                this.upstream_filter = UpstreamFilter::All;
+                this.model_filter.update(cx, |s,cx| s.set_value("",window,cx));
+                this.show_adapters = false;
+                cx.notify();
+            })));
+        }
+        let mut field_body = div().flex().flex_col().gap(px(6.)).child(header);
+        if self.show_adapters {
+            let query = self.adapter_search.read(cx).value().trim().to_lowercase();
+            let choices = self.adapters.iter().enumerate().filter(|(_,a)| {
+                let valid = match self.tab {
+                    Tab::Chat => a.chat.is_some(), Tab::Speech => a.speech, Tab::Images => a.image, _ => false,
+                };
+                a.enabled && valid && (query.is_empty() || a.id.contains(&query) || a.name.to_lowercase().contains(&query))
+            }).map(|(index,a)| {
+                let (id,vertex,api) = (a.id.clone(),a.vertex,a.chat);
+                choice(("adapter",index),a.name.clone(),current == Some(id.as_str()),p)
+                    .on_click(cx.listener(move |this,_,_,cx| {
+                        this.plugin = Some(id.clone());
+                        this.vertex = vertex;
+                        if let Some(api) = api {this.api = api;}
+                        if vertex {this.image_api = ImageApi::Gemini;}
+                        this.show_adapters = false;
+                        this.fetched = None;
+                        this.form_generation += 1;
+                        this.fetching = false;
+                        cx.notify();
+                    }))
+            });
+            let reset = choice("base-adapter","默认",current.is_none(),p).on_click(cx.listener(|this,_,_,cx|{
+                this.plugin=None; this.vertex=false; this.show_adapters=false;
+                this.fetched=None; this.form_generation+=1; this.fetching=false;
+                cx.notify();
+            }));
+            field_body = field_body.child(boxed(Input::new(&self.adapter_search).appearance(false),p))
+                .child(div().flex().flex_wrap().gap(px(5.)).child(reset).children(choices));
+        }
+        field("适配", field_body, p)
+    }
+
     fn provider_form(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let palette = self.palette;
         let Some(provider) = self.channel_row() else {
@@ -2160,7 +2400,7 @@ impl SettingsView {
         let api = apis.into_iter().enumerate().map(|(index, (api, label))| {
             choice(("api", index), label, api == self.api, palette).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.api = api;
+                    this.api = api; this.plugin=None; this.vertex=false;this.fetched=None;this.form_generation+=1;this.fetching=false;
                     cx.notify();
                 },
             ))
@@ -2193,11 +2433,13 @@ impl SettingsView {
             field("ID", boxed(Input::new(&self.provider_id).appearance(false), palette), palette),
             field("名称", boxed(Input::new(&self.provider_name).appearance(false), palette), palette),
             field("地址", boxed(Input::new(&self.base_url).appearance(false), palette), palette),
+            self.adapter_field(cx),
         ]
         .into_iter()
         .chain(match self.tab {
             Tab::Images => self.image_fields(cx),
             Tab::Speech => self.speech_fields(cx),
+            Tab::Chat if self.plugin.is_some()=>Vec::new(),
             _ => vec![field("请求格式", div().flex().flex_wrap().gap(px(6.0)).children(api), palette)],
         })
         .chain([
@@ -2207,6 +2449,14 @@ impl SettingsView {
             field("多把密钥怎么用", div().flex().flex_wrap().gap(px(6.0)).children(strategy), palette),
         ])
         .chain(show_models.then(|| field(models_label, self.models_field(cx), palette)))
+        .chain((self.tab==Tab::Chat).then(||{
+            let first=self.current_models(cx).into_iter().next().unwrap_or_else(||"尚未选择模型".into());
+            field("保存时设为全局默认",div().flex().items_center().gap(px(8.))
+                .child(switch("channel-default",self.set_chat_default,palette).on_click(cx.listener(|this,_,_,cx|{
+                    this.set_chat_default=!this.set_chat_default;cx.notify()
+                }))).child(div().min_w(px(0.)).truncate().child(first)),palette)
+        }))
+        .chain([self.reference_form(cx)])
         .chain([self.footer("save-provider", cx.listener(|this, _, window, cx| this.save_provider(window, cx)))])
         .collect()
     }
@@ -2229,7 +2479,7 @@ impl SettingsView {
                 true,
             ),
             (Some(Ok(upstream)), _, Some((added, gone))) => (
-                format!("上游 {} 个，新增 {} 个，下架 {} 个", upstream.names.len(), added.len(), gone.len()),
+                format!("{} {} 个，新增 {} 个，本次未返回 {} 个", if upstream.offline {"离线适配 · 不代表账号可用"} else if upstream.complete {"上游"} else {"部分列表 · 仅可追加"},upstream.names.len(), added.len(), gone.len()),
                 false,
             ),
             (Some(Ok(upstream)), _, None) => (format!("上游 {} 个", upstream.names.len()), false),
@@ -2259,9 +2509,9 @@ impl SettingsView {
                         .on_click(cx.listener(|this, _, window, cx| this.add_new_models(window, cx))),
                 )
             })
-            .when(self.official_vendor.is_none() && has_changes && has_upstream, |row| {
+            .when(self.official_vendor.is_none() && has_changes && has_upstream && matches!(&self.fetched, Some(Ok(u)) if u.complete), |row| {
                 row.child(
-                    button("align-models", "与上游对齐", false, palette)
+                    button("align-models", "同步增删", false, palette)
                         .on_click(cx.listener(|this, _, window, cx| this.align_upstream_models(window, cx))),
                 )
             })
@@ -2364,7 +2614,7 @@ impl SettingsView {
                     )
                     .child(filter_tab(0, UpstreamFilter::Added, format!("新增 {}", added.len())))
                     .child(filter_tab(1, UpstreamFilter::All, format!("全部 {}", upstream.names.len())))
-                    .child(filter_tab(2, UpstreamFilter::Gone, format!("已下架 {}", gone.len())));
+                    .child(filter_tab(2, UpstreamFilter::Gone, format!("未列出 {}", gone.len())));
 
                 let rows: Vec<AnyElement> = visible
                     .into_iter()
@@ -2372,7 +2622,7 @@ impl SettingsView {
                     .map(|(index, name)| {
                         let in_list = current.iter().any(|existing| existing == &name);
                         let is_pic = models::is_picture(&name, &self.catalog);
-                        let info = self.catalog.lookup(&name);
+                        let info = self.catalog.lookup_direct(&name);
                         let vision = info.is_some_and(|i| i.vision);
                         let reasoning = info.is_some_and(|i| i.reasoning);
                         let other_kind = info.is_some_and(|i| !matches!(i.kind, Kind::Chat | Kind::Image));
@@ -2534,6 +2784,7 @@ impl SettingsView {
     /// The stored keys as editable rows; a Vertex provider only takes a fresh
     /// service account.
     fn keys_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(problem)=&self.key_read_error {return div().text_color(self.palette.accent).child(problem.clone()).into_any_element();}
         let palette = self.palette;
         if self.vertex {
             let note = if self.stored_keys > 0 {
@@ -2610,6 +2861,7 @@ impl SettingsView {
                             cx.listener(move |this, _, _, cx| {
                                 if index < this.key_rows.len() {
                                     this.key_rows.remove(index);
+                                    this.remove_all_keys=this.key_rows.is_empty();
                                     cx.notify();
                                 }
                             }),
@@ -2661,7 +2913,7 @@ impl SettingsView {
             choice(("image-api", index), label, api == self.image_api, palette).on_click(cx.listener(
                 move |this, _, _, cx| {
                     if this.image_api != api {
-                        this.image_api = api;
+                        this.image_api = api;this.plugin=None;
                         this.vertex = false;
                         this.image_size.clear();
                         this.image_resolution.clear();
@@ -2677,9 +2929,10 @@ impl SettingsView {
             ))
         });
         let model = self.current_models(cx).into_iter().next().unwrap_or_default();
-        let spec = ImageSpec::for_model(self.image_api, &model);
-        let mut fields = vec![field("生图接口", div().flex().flex_wrap().gap(px(6.0)).children(apis), palette)];
-        if self.image_api == ImageApi::Gemini {
+        let spec=ImageSpec::for_plugin(self.image_api,&model,self.plugin.as_deref().or(self.vertex.then_some("vertex")));
+        let mut fields = Vec::new();
+        if self.plugin.is_none(){fields.push(field("生图接口", div().flex().flex_wrap().gap(px(6.0)).children(apis), palette));}
+        if self.image_api == ImageApi::Gemini && self.plugin.is_none() {
             fields.push(field(
                 "Vertex AI",
                 switch("image-vertex", self.vertex, palette).on_click(cx.listener(|this, _, _, cx| {
@@ -2693,17 +2946,17 @@ impl SettingsView {
             ("image-size", "默认比例或尺寸", self.image_size.as_str(), spec.sizes.to_vec(),
                 (|this: &mut Self| &mut this.image_size) as fn(&mut Self) -> &mut String),
             ("image-resolution", "默认分辨率", self.image_resolution.as_str(),
-                spec.resolutions.iter().map(|&s| (s, s)).collect(), |this| &mut this.image_resolution),
+                spec.resolutions.iter().map(|s| (s.clone(),s.clone())).collect(), |this| &mut this.image_resolution),
             ("image-quality", "默认质量", self.image_quality.as_str(),
                 spec.qualities.to_vec(), |this| &mut this.image_quality),
             ("image-format", "默认格式", self.image_format.as_str(),
-                spec.formats.iter().map(|&s| (s, s)).collect(), |this| &mut this.image_format),
+                spec.formats.iter().map(|s| (s.clone(),s.clone())).collect(), |this| &mut this.image_format),
         ] {
             if options.is_empty() {
                 continue;
             }
             let has_value = options.iter().any(|(option, _)| option == &value);
-            let choices = std::iter::once(("", "随模型")).chain(options).enumerate().map(|(index, (option, label))| {
+            let choices = std::iter::once((String::new(), "随模型".to_owned())).chain(options).enumerate().map(|(index, (option, label))| {
                 let selected = if option.is_empty() { !has_value } else { option == value };
                 choice((id, index), label, selected, palette).on_click(cx.listener(move |this, _, _, cx| {
                     *update(this) = option.to_string();
@@ -2919,10 +3172,33 @@ impl SettingsView {
         vec![
             heading("通用".into(), palette).into_any_element(),
             field("开机自启", autostart_row, palette),
+            field("仅允许本机连接", div().flex().items_center().gap(px(8.))
+                .child(switch("local-only",self.local_only,palette).on_click(cx.listener(|this,_,_,cx| {
+                    let enabled = !this.local_only;
+                    this.status = Some(match crate::privacy::set(&this.dir,this.local_only,enabled) {
+                        Ok(()) => {
+                            this.local_only = enabled;
+                            if enabled {crate::mcp::stop_all();}
+                            (true, if enabled {"已限制新连接，已提交的请求无法撤回"} else {"已允许连接所配置的服务"}.to_owned())
+                        }
+                        Err(reason) => { this.local_only = crate::privacy::local_only(); (false,reason) }
+                    });
+                    cx.notify();
+                })))
+                .child(div().flex_1().text_size(px(12.)).text_color(palette.muted)
+                    .child("立即生效。仅允许回环 IP，暂停外部 MCP 程序。本机服务仍可能自行联网。此设置不随备份迁移。")),palette),
             field("默认模型", default_model, palette),
+            field("离线预览",div().flex().gap(px(6.0)).child(button("sample-selection","查看示例选区和助手顺序",false,palette)
+                .on_click(cx.listener(|_,_,_,_| crate::events::post(crate::events::UiMsg::Preview(Some(ContentKind::Text)))))),palette),
             field("模型能力目录", catalog_row, palette),
             field("右键长按多久弹出面板（毫秒）", boxed(Input::new(&self.hold).appearance(false), palette), palette),
             field("弹出面板的快捷键", boxed(Input::new(&self.hotkey).appearance(false), palette), palette),
+            field("直达动作", div().flex().flex_col().gap(px(6.0)).children(self.extra_keys.iter().map(|(_,name,input)|
+                div().flex().items_center().gap(px(8.0)).child(div().w(px(120.0)).child(*name)).child(boxed(Input::new(input).appearance(false),palette).flex_1())
+            )),palette),
+            field("默认目标语言",boxed(Input::new(&self.target_language).appearance(false),palette),palette),
+            field("表达偏好",boxed(Input::new(&self.style).appearance(false),palette),palette),
+            field("个人术语",boxed(Textarea::new(&self.glossary).appearance(false),palette),palette),
             field("外观", div().flex().gap(px(6.0)).children(theme), palette),
             field("语音识别", self.speech_field("asr", cx), palette),
             field("语音合成", self.speech_field("tts", cx), palette),
@@ -2994,12 +3270,13 @@ impl Render for SettingsView {
             Tab::Assistants => self.assistant_form(cx),
             Tab::Chat | Tab::Images | Tab::Speech => self.provider_form(cx),
             Tab::General => self.general_form(cx),
-            Tab::History | Tab::Sync | Tab::Tools => Vec::new(),
+            Tab::History | Tab::Sync | Tab::Tools | Tab::Plugins => Vec::new(),
         };
         // Pages that are views of their own fill everything right of the nav.
         let page = match self.tab {
             Tab::History => Some(div().flex_1().min_w(px(0.0)).h_full().child(self.history.clone())),
             Tab::Sync => Some(div().flex_1().min_w(px(0.0)).h_full().child(self.sync.clone())),
+            Tab::Plugins=>Some(div().flex_1().min_w(px(0.)).h_full().child(self.plugins_page.clone())),
             Tab::Tools => Some(div().flex_1().min_w(px(0.0)).h_full().child(self.tools_page.clone())),
             _ => None,
         };
@@ -3164,7 +3441,7 @@ pub(crate) fn boxed(input: impl IntoElement, palette: Palette) -> Div {
 }
 
 /// One of several options, of which one is chosen.
-fn choice(id: impl Into<ElementId>, label: &'static str, chosen: bool, palette: Palette) -> Stateful<Div> {
+fn choice(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, palette: Palette) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(30.0))
@@ -3178,7 +3455,7 @@ fn choice(id: impl Into<ElementId>, label: &'static str, chosen: bool, palette: 
         .cursor_pointer()
         .text_size(px(12.5))
         .hover(move |style| style.bg(palette.selected))
-        .child(label)
+        .child(SharedString::from(label.into()))
 }
 
 pub(crate) fn button(id: &'static str, label: &'static str, primary: bool, palette: Palette) -> Stateful<Div> {
@@ -3194,7 +3471,7 @@ pub(crate) fn button(id: &'static str, label: &'static str, primary: bool, palet
         .cursor_pointer()
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(12.5))
-        .when(primary, |button| button.bg(palette.accent).text_color(gpui_kit::rgb(0xFFFFFF)))
+        .when(primary, |button| button.bg(palette.primary).text_color(palette.primary_ink))
         .when(!primary, |button| button.border_1().border_color(palette.hairline))
         .hover(|style| style.opacity(0.88))
         .child(label)

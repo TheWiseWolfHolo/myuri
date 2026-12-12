@@ -1,0 +1,284 @@
+{
+  "kind": "chat",
+  "controls": [
+    "poolside/laguna-s-2.1"
+  ],
+  "cases": [
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "poolside/laguna-s-2.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "poolside/laguna-xs-2.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "poolside/laguna-m.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

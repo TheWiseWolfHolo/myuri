@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "wavespeed",
+  "version": "1.0.0",
+  "discovery": {
+    "path": "/models",
+    "authoritative": false
+  },
+  "name": "WaveSpeed",
+  "examples": {
+    "image": "flux-1-dev"
+  },
+  "auth": "bearer",
+  "image": {
+    "path": "/{model}",
+    "body": {
+      "prompt": "$prompt",
+      "aspect_ratio": "$aspect",
+      "size": "$dimensions",
+      "resolution": "$lower_resolution",
+      "output_format": "$format",
+      "image": "$first_url",
+      "images": "$urls"
+    },
+    "result": "outputs",
+    "url_field": "url",
+    "data_field": "b64_json",
+    "envelope": "data",
+    "poll": {
+      "status": "status",
+      "id": "id",
+      "success": [
+        "completed"
+      ],
+      "failure": [
+        "failed",
+        "cancelled",
+        "canceled",
+        "expired",
+        "error"
+      ],
+      "interval_ms": 2000,
+      "poll": "/predictions/{id}/result"
+    },
+    "spec": {
+      "sizes": [
+        [
+          "auto",
+          "自动"
+        ],
+        [
+          "1:1",
+          "1:1"
+        ],
+        [
+          "16:9",
+          "16:9"
+        ],
+        [
+          "9:16",
+          "9:16"
+        ],
+        [
+          "4:3",
+          "4:3"
+        ],
+        [
+          "3:4",
+          "3:4"
+        ]
+      ],
+      "default_size": "1:1",
+      "resolutions": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "default_resolution": "1K",
+      "supports_edit": true,
+      "formats": [
+        "png",
+        "webp",
+        "jpeg"
+      ],
+      "default_format": "png"
+    }
+  }
+}

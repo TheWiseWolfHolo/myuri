@@ -1,7 +1,6 @@
 //! Brand icons for models and providers, from Lobe Icons. Which icon goes
 //! with which name is built in (`assets/lobehub.json`); the pictures are
-//! downloaded the first time they are needed and kept in the configuration
-//! folder, so they also show offline afterwards.
+//! read from disk. A download requires the explicit picker action.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -9,10 +8,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use gpui_kit::{AnyElement, Image, ImageFormat, IntoElement, ParentElement, Rgba, Styled, div, img, px};
+use gpui_kit::{
+    AnyElement, Image, ImageFormat, IntoElement, ParentElement, Rgba, Styled, div, img, px,
+};
 
 use myuri_core::brand::Brands;
-use myuri_core::config::{ImageProvider, Provider, SpeechProvider};
 
 use crate::net;
 
@@ -21,8 +21,8 @@ static BRANDS: LazyLock<Brands> = LazyLock::new(|| {
 });
 /// Pictures already read, by file and ink color.
 static LOADED: LazyLock<Mutex<HashMap<String, Arc<Image>>>> = LazyLock::new(Default::default);
-/// Downloads started in this run; a failed one is not retried until the next.
-static ASKED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+/// Avoid repeating filesystem misses for every row and every frame.
+static MISSING: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 /// Which icon each model name got, so lists do not match again every frame.
 static MODELS: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Default::default);
 
@@ -67,8 +67,13 @@ impl Source {
             return true;
         }
         let Some(url) = self.url() else { return false };
-        let Ok(bytes) = net::get(&url, &[]) else { return false };
-        if format(&bytes).is_none() {
+        if !myuri_core::config::valid_endpoint(&url) {
+            return false;
+        }
+        let Ok(bytes) = net::get(&url, &[]) else {
+            return false;
+        };
+        if bytes.len() > 2 * 1024 * 1024 || format(&bytes).is_none() {
             return false;
         }
         if let Some(folder) = path.parent() {
@@ -97,20 +102,24 @@ fn format(bytes: &[u8]) -> Option<ImageFormat> {
     }
 }
 
-/// The picture, if its file is here. A missing one is downloaded in the
-/// background and shows the next time it is asked for.
+/// Rendering never performs a network request.
 fn picture(source: &Source, ink: Rgba) -> Option<Arc<Image>> {
     let path = source.path();
-    let ink = format!("#{:02x}{:02x}{:02x}", (ink.r * 255.0) as u8, (ink.g * 255.0) as u8, (ink.b * 255.0) as u8);
+    let ink = format!(
+        "#{:02x}{:02x}{:02x}",
+        (ink.r * 255.0) as u8,
+        (ink.g * 255.0) as u8,
+        (ink.b * 255.0) as u8
+    );
     let key = format!("{}|{ink}", path.display());
     if let Some(image) = LOADED.lock().unwrap().get(&key) {
         return Some(image.clone());
     }
+    if MISSING.lock().unwrap().contains(&path) {
+        return None;
+    }
     let Ok(mut bytes) = fs::read(&path) else {
-        if source.url().is_some() && ASKED.lock().unwrap().insert(path) {
-            let source = source.clone();
-            std::thread::spawn(move || source.download());
-        }
+        MISSING.lock().unwrap().insert(path);
         return None;
     };
     let format = format(&bytes)?;
@@ -124,7 +133,11 @@ fn picture(source: &Source, ink: Rgba) -> Option<Arc<Image>> {
             .into_bytes();
     }
     let image = Arc::new(Image::from_bytes(format, bytes));
-    LOADED.lock().unwrap().insert(key, image.clone());
+    let mut loaded = LOADED.lock().unwrap();
+    if loaded.len() >= 384 {
+        loaded.clear();
+    }
+    loaded.insert(key, image.clone());
     Some(image)
 }
 
@@ -147,7 +160,9 @@ fn model_source(name: &str) -> Option<Source> {
 fn provider_source(id: &str, name: &str, base_url: &str, icon: &str) -> Option<Source> {
     let written = icon.trim();
     if written.is_empty() {
-        return BRANDS.provider(id, name, base_url).map(|brand| Source::Lobe(brand.file()));
+        return BRANDS
+            .provider(id, name, base_url)
+            .map(|brand| Source::Lobe(brand.file()));
     }
     if written.starts_with("http://") || written.starts_with("https://") {
         return Some(Source::Web(written.to_string()));
@@ -155,8 +170,14 @@ fn provider_source(id: &str, name: &str, base_url: &str, icon: &str) -> Option<S
     if let Some(name) = named(written) {
         return Some(Source::Lobe(name));
     }
-    let path = crate::config_dir().join(written);
-    path.is_file().then_some(Source::File(path))
+    if written.contains(':')
+        || !std::path::Path::new(written)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(Source::File(crate::config_dir().join(written)))
 }
 
 /// The file name of an icon written by hand, if the set has it.
@@ -173,7 +194,13 @@ pub fn model(name: &str, ink: Rgba) -> Option<Arc<Image>> {
     picture(&model_source(name)?, ink)
 }
 
-pub fn provider_details(id: &str, name: &str, base_url: &str, icon: &str, ink: Rgba) -> Option<Arc<Image>> {
+pub fn provider_details(
+    id: &str,
+    name: &str,
+    base_url: &str,
+    icon: &str,
+    ink: Rgba,
+) -> Option<Arc<Image>> {
     picture(&provider_source(id, name, base_url, icon)?, ink)
 }
 
@@ -184,7 +211,13 @@ pub fn badge(image: Arc<Image>, size: f32) -> AnyElement {
 
 /// The picture, or the first letter of `name` on a tile when there is none,
 /// so rows with and without an icon line up.
-pub fn avatar(image: Option<Arc<Image>>, name: &str, size: f32, tile: Rgba, ink: Rgba) -> AnyElement {
+pub fn avatar(
+    image: Option<Arc<Image>>,
+    name: &str,
+    size: f32,
+    tile: Rgba,
+    ink: Rgba,
+) -> AnyElement {
     match image {
         Some(image) => badge(image, size),
         None => div()
@@ -197,35 +230,61 @@ pub fn avatar(image: Option<Arc<Image>>, name: &str, size: f32, tile: Rgba, ink:
             .justify_center()
             .text_size(px(size * 0.6))
             .text_color(ink)
-            .child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default())
+            .child(
+                name.chars()
+                    .next()
+                    .map(|c| c.to_uppercase().to_string())
+                    .unwrap_or_default(),
+            )
             .into_any_element(),
     }
 }
 
-/// Download every icon the providers and their models use, off the UI
-/// thread, so lists show them from the first time they open.
-pub fn prefetch(chat: Vec<Provider>, images: Vec<ImageProvider>, speech: Vec<SpeechProvider>) {
-    std::thread::spawn(move || {
-        let mut seen = HashSet::new();
-        let mut get = |source: Source| {
-            if seen.insert(source.path()) {
-                source.download();
-            }
-        };
-        for p in chat {
-            provider_source(&p.id, &p.name, &p.base_url, &p.icon).into_iter()
-                .chain(p.models.iter().filter_map(|name| model_source(name))).for_each(&mut get);
+/// Invalidate local caches after an explicit download or configuration edit.
+pub fn invalidate() {
+    MISSING.lock().unwrap().clear();
+    LOADED.lock().unwrap().clear();
+    MODELS.lock().unwrap().clear();
+}
+
+#[derive(Clone)]
+pub struct IconPlan(Vec<Source>);
+
+pub fn plan(id: &str, name: &str, base: &str, icon: &str, model: &str) -> Option<IconPlan> {
+    let mut seen = HashSet::new();
+    let sources: Vec<_> = provider_source(id, name, base, icon)
+        .into_iter()
+        .chain(model_source(model))
+        .filter(|source| source.url().is_some() && seen.insert(source.path()))
+        .collect();
+    (!sources.is_empty()).then_some(IconPlan(sources))
+}
+impl IconPlan {
+    pub fn hosts(&self) -> String {
+        let mut hosts: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|s| {
+                url::Url::parse(&s.url()?)
+                    .ok()?
+                    .host_str()
+                    .map(str::to_owned)
+            })
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts.join("、")
+    }
+    pub fn fetch(self) -> String {
+        let total = self.0.len();
+        let ready = self.0.iter().filter(|s| s.download()).count();
+        invalidate();
+        if ready == total {
+            "图标已缓存".to_string()
+        } else {
+            format!("已缓存 {ready}/{total} 个图标")
         }
-        for p in images {
-            provider_source(&p.id, &p.name, &p.base_url, &p.icon).into_iter()
-                .chain(p.models.iter().filter_map(|name| model_source(name))).for_each(&mut get);
-        }
-        for p in speech {
-            provider_source(&p.id, &p.name, &p.base_url, &p.icon).into_iter()
-                .chain(p.asr_models.iter().chain(&p.tts_models).filter_map(|name| model_source(name)))
-                .for_each(&mut get);
-        }
-    });
+    }
 }
 
 #[cfg(test)]
@@ -234,9 +293,25 @@ mod tests {
 
     #[test]
     fn built_in_rules_parse() {
-        assert_eq!(BRANDS.model("gpt-6.1-terra").map(|brand| brand.file()).as_deref(), Some("openai"));
-        assert_eq!(BRANDS.model("claude-opus-5-5").map(|brand| brand.file()).as_deref(), Some("claude-color"));
-        assert!(BRANDS.provider("groq", "Groq", "https://api.groq.com/openai/v1").is_some());
+        assert_eq!(
+            BRANDS
+                .model("gpt-6.1-terra")
+                .map(|brand| brand.file())
+                .as_deref(),
+            Some("openai")
+        );
+        assert_eq!(
+            BRANDS
+                .model("claude-opus-5-5")
+                .map(|brand| brand.file())
+                .as_deref(),
+            Some("claude-color")
+        );
+        assert!(
+            BRANDS
+                .provider("groq", "Groq", "https://api.groq.com/openai/v1")
+                .is_some()
+        );
         assert_eq!(named("gemini-color").as_deref(), Some("gemini-color"));
     }
 

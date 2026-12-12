@@ -4,7 +4,6 @@
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
 use std::io::Write;
-use std::sync::{Arc, atomic::AtomicBool};
 
 use myuri_core::config::{self, ContentKind};
 use myuri_core::image::{ImageRequest, ReferenceImage};
@@ -21,6 +20,7 @@ const USAGE: &str = "\
   myuri preview [text|image|files]  让正在运行的 Myuri 用示例内容弹出面板
   myuri quit                        让正在运行的 Myuri 退出
   myuri autostart [on|off]          查看或开关开机自启
+  myuri browser-manifest <扩展ID>    输出限定来源的 Chromium 本机消息清单
   myuri ask <助手> [文字]           不开窗口，直接问一个助手；不写文字就读标准输入
   myuri image <供应商 id> <模型> <描述> [--size 16:9] [--quality low] [--format png]
              [--resolution 1K|2K|4K] [--ref <图片> ...]
@@ -45,6 +45,11 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     unsafe {
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
+    if matches!(command,"ask"|"image") || command=="models" && args.get(1).is_some_and(|v|v=="fetch") {
+        let dir=config_dir();
+        let result=if command=="image"{crate::app::migrate_providers(&dir,&[])}else{secrets::pin_chat(&dir)};
+        if let Err(error)=result{eprintln!("凭据目标检查失败，{error}");return Some(1)}
+    }
     Some(match (command, args.get(1).map(String::as_str)) {
         ("--version" | "-V", None) => {
             println!("Myuri {}", crate::VERSION);
@@ -63,6 +68,12 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
         ("settings", None) => request(Request::Settings),
         ("autostart", action) => autostart_command(action),
         ("image", Some(provider)) => picture(provider, &args[2..]),
+        ("browser-manifest",Some(id)) if args.len()==2 => {
+            match std::env::current_exe().map_err(|e|e.to_string()).and_then(|path|crate::bridge::browser_manifest(id,&path)){
+                Ok(manifest)=>{println!("{manifest}");0},
+                Err(e)=>{eprintln!("{e}");1},
+            }
+        }
         ("ask", Some(assistant)) => ask(assistant, &args[2..]),
         ("models", Some(action)) => models_command(action, &args[2..]),
         ("key", Some(_)) => key(&args[1..]),
@@ -144,7 +155,8 @@ fn ask(name: &str, words: &[String]) -> i32 {
     let Some(assistant) = assistants.iter().find(|assistant| assistant.name == name) else {
         return fail(format!("没有叫 \"{name}\" 的助手"));
     };
-    let route = match chat::Route::find(&settings, &providers, assistant) {
+    if !assistant.enabled { return fail("此助手已停用".into()); }
+    let route = match chat::Route::find(&settings, &providers, assistant).and_then(|r| r.for_request()) {
         Ok(route) => route,
         Err(problem) => return fail(problem),
     };
@@ -157,24 +169,33 @@ fn ask(name: &str, words: &[String]) -> i32 {
         return fail("没有要问的内容".into());
     }
 
-    let system = config::load_prompt(&dir, assistant);
-    let turns = [llm::Turn::user(text.trim())];
+    let mut assistant=assistant.clone();
+    assistant.apply_preferences(&settings.preferences);
+    let prompt=match config::try_prompt(&dir,&assistant) { Ok(prompt)=>prompt, Err(e)=>return fail(e) };
+    let system=config::task_prompt(&prompt,&assistant,&text,"");
+    let turns = [llm::Turn::user(text)];
     let catalog = models::load(&dir);
-    let info = catalog.lookup(&route.model);
+    let info = route.model_info(&catalog);
     let (tx, rx) = std::sync::mpsc::channel();
-    let _abort = route.send(&system, &turns, assistant.reasoning, assistant.temperature, info, &[], move |event| {
+    let _abort = route.send(&assistant, &system, &turns, assistant.reasoning, assistant.temperature, info.as_ref(), &[], move |event| {
         let _ = tx.send(event);
     });
     let mut out = std::io::stdout();
+    let mut visible=false;
     for event in rx {
         match event {
             llm::Event::Text(text) => {
-                let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+                visible |= !text.trim().is_empty();
+                if let Err(reason)=out.write_all(text.as_bytes()).and_then(|()|out.flush()){
+                    _abort.abort();
+                    return fail(format!("写入输出失败，{reason}"));
+                }
             }
-            llm::Event::Reasoning(_) | llm::Event::Call(_) => {}
+            llm::Event::Dispatch(_) | llm::Event::Reasoning(_) | llm::Event::Usage { .. } => {}
+            llm::Event::Call(_) => return fail("命令行问答未授权工具".into()),
             llm::Event::Done => {
-                println!();
-                return 0;
+                if !visible {return fail("模型没有返回正文".into())}
+                return if writeln!(out).and_then(|_|out.flush()).is_ok(){0}else{fail("无法写入输出".into())};
             }
             llm::Event::Error(reason) => return fail(reason),
         }
@@ -194,10 +215,14 @@ fn models_command(action: &str, rest: &[String]) -> i32 {
             let words = keep.map(|words| words.to_lowercase()).unwrap_or_default();
             fetch(&dir, target, sync, &words.split(',').filter(|w| !w.is_empty()).collect::<Vec<_>>())
         }
-        ("show", [name]) => Ok(match models::load(&dir).lookup(name) {
-            Some(info) => format!("{name}：{info:?}\n可选的思考强度：{:?}", info.levels()),
-            None => format!("目录里没有 {name}"),
-        }),
+        ("show", [name]) => {
+            let catalog=models::load(&dir);
+            Ok(match catalog.lookup_direct(name) {
+                Some(info) => format!("{name}：{info:?}\n目录记录的思考强度：{:?}", info.levels()),
+                None if catalog.lookup(name).is_some()=>format!("{name} 仅匹配相近型号，实际能力和价格未知"),
+                None => format!("目录里没有 {name}"),
+            })
+        },
         _ => return usage_error(),
     };
     match outcome {
@@ -250,20 +275,23 @@ fn fetch(dir: &std::path::Path, target: &str, sync: bool, keep: &[&str]) -> Resu
                     })
                 });
                 let mut line = format!(
-                    "{id}：上游 {} 个，新增 {} 个，下架 {} 个",
+                    "{id}：上游 {} 个，新增 {} 个，本次未返回 {} 个",
                     upstream.names.len(),
                     upstream.added.len(),
                     upstream.gone.len()
                 );
+                if !keep.is_empty() { line+="，已筛选，仅追加"; }
+                if !upstream.complete { line+="，目录不完整，仅追加"; }
                 if chosen.len() == 1 {
-                    for (label, names) in [("新增", &upstream.added), ("下架", &upstream.gone)] {
+                    for (label, names) in [("新增", &upstream.added), ("本次未返回", &upstream.gone)] {
                         if !names.is_empty() {
                             let shown: Vec<_> = names.iter().take(30).cloned().collect();
                             line += &format!("\n  {label}：{}", shown.join("、"));
                         }
                     }
                 }
-                let changed = !upstream.added.is_empty() || !upstream.gone.is_empty();
+                if !keep.is_empty(){upstream.gone.clear();}
+                let changed = !upstream.added.is_empty() || (upstream.complete && !upstream.gone.is_empty());
                 // An empty answer is more likely a hiccup than an empty shop.
                 if sync && changed && !upstream.names.is_empty() {
                     match models::sync(dir, provider, &upstream, &catalog) {
@@ -322,11 +350,14 @@ fn picture(provider: &str, rest: &[String]) -> i32 {
                 .iter()
                 .find(|candidate| candidate.id == provider && candidate.enabled)
                 .ok_or_else(|| format!("没有已启用的生图供应商 \"{provider}\""))?;
-            crate::images::generate(provider, &request, Arc::new(AtomicBool::new(false)))
+            crate::images::generate_report(provider,&request,&crate::net::Abort::new(),"cli")
         })
-        .and_then(|pictures| {
+        .and_then(|report| {
             let folder = crate::images::folder();
-            pictures.iter().enumerate().map(|(index, bytes)| crate::images::save(&folder, bytes, index)).collect::<Result<Vec<_>, _>>()
+            if let Some(note) = &report.warning { eprintln!("{note}"); }
+            let paths=report.pictures.iter().enumerate().map(|(index, bytes)| crate::images::save(&folder, bytes, index)).collect::<Result<Vec<_>, _>>()?;
+            report.accept_saved()?;
+            Ok(paths)
         });
     match outcome {
         Ok(paths) => {
@@ -353,17 +384,17 @@ fn mcp_command(name: &str, rest: &[String]) -> i32 {
         eprintln!("mcp.toml 里没有叫 {name} 的服务");
         return 1;
     };
+    if !server.enabled || !crate::mcp::trusted(&crate::config_dir(),server) {
+        eprintln!("此版本的 MCP 服务尚未在本机启用并授权");
+        return 1;
+    }
     let outcome = match rest {
-        [] => crate::mcp::probe(server).map(|tools| tools.join("
-")),
+        [] => crate::mcp::probe(server).map(|tools| tools.join("\n")),
         [tool, arguments @ ..] => {
             // An assistant that lists just this server gets exactly its tools.
-            let written = format!("[[assistant]]
-name = \"mcp\"
-tools = [{name:?}]
-");
+            let written = format!("[[assistant]]\nname = \"mcp\"\ntools = [{name:?}]\n");
             config::parse_assistants(&written).and_then(|assistants| {
-                let kit = crate::mcp::Kit::gather(&crate::config_dir(), &assistants[0]);
+                let kit = crate::mcp::Kit::for_cli(&crate::config_dir(), &assistants[0]);
                 match kit.problems.first() {
                     Some(problem) => Err(problem.clone()),
                     None => kit.call(
@@ -401,7 +432,8 @@ fn key(args: &[String]) -> i32 {
     }
     let option = options.first().map(String::as_str);
     let outcome = match option {
-        Some("--delete") => secrets::delete_in(namespace, provider).map(|existed| {
+        Some("--delete") => myuri_core::edit::ProfileEdit::begin(&config_dir())
+            .and_then(|_guard| secrets::delete_in(namespace, provider)).map(|existed| {
             if existed { "已删除" } else { "本来就没有存" }
         }),
         Some(_) => return usage_error(),
@@ -415,7 +447,8 @@ fn key(args: &[String]) -> i32 {
                 eprintln!("没有读到密钥。用法示例：Get-Clipboard | myuri key{flag} {provider}");
                 return 1;
             }
-            secrets::write_in(namespace, provider, trimmed).map(|()| "已保存")
+            myuri_core::edit::ProfileEdit::begin(&config_dir())
+                .and_then(|_guard| secrets::write_in(namespace, provider, trimmed)).map(|()| "已保存")
         }
     };
     match outcome {

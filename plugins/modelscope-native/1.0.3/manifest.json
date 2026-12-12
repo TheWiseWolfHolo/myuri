@@ -1,0 +1,292 @@
+{
+  "schema": 1,
+  "id": "modelscope-native",
+  "version": "1.0.3",
+  "name": "ModelScope Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "deepseek-ai/DeepSeek-V4-Pro": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-V3.2": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-V3.1": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.5-397B-A17B": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.5-122B-A10B": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.5-35B-A3B": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.5-27B": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3-235B-A22B": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": true
+        },
+        "low": {
+          "enable_thinking": true
+        },
+        "medium": {
+          "enable_thinking": true
+        },
+        "high": {
+          "enable_thinking": true
+        },
+        "xhigh": {
+          "enable_thinking": true
+        },
+        "max": {
+          "enable_thinking": true
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "deepseek-ai/DeepSeek-V4-Pro"
+  }
+}

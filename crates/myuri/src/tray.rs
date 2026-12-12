@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW, GetSystemMetrics,
     GetWindowThreadProcessId, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
-    SW_SHOWNORMAL, SetForegroundWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WNDCLASSW,
+    SW_SHOWNORMAL, SetForegroundWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCSTR, PCWSTR, w};
@@ -30,6 +30,13 @@ use crate::applog::{self, info};
 use crate::events::{UiMsg, UiSender};
 use crate::win::wide;
 use crate::{autostart, config_dir};
+
+// Only these two entry points are needed for session lock notifications.
+#[link(name="Wtsapi32")]
+unsafe extern "system" {
+    fn WTSRegisterSessionNotification(hwnd: HWND, flags:u32)->i32;
+    fn WTSUnRegisterSessionNotification(hwnd: HWND)->i32;
+}
 
 const WINDOW_CLASS: PCWSTR = w!("MyuriControl");
 const ICON_ID: u32 = 1;
@@ -152,6 +159,7 @@ pub fn spawn(paused: Arc<AtomicBool>, ui: UiSender) -> TrayHandle {
                 icon_paused: load_icon(2, size),
                 taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
             };
+            if WTSRegisterSessionNotification(window,0)==0 {info!("session: lock notifications unavailable");}
             tray.add_icon();
             TRAY.with(|cell| *cell.borrow_mut() = Some(tray));
             let _ = ready_tx.send(window.0 as isize);
@@ -276,9 +284,11 @@ unsafe extern "system" fn window_proc(
                 }
                 true
             }
+            WM_WTSSESSION_CHANGE if wparam.0==WTS_SESSION_LOCK as usize => {tray.ui.send(UiMsg::SessionLocked);true}
             WM_CLOSE => {
                 tray.remove_icon();
                 unsafe {
+                    let _=WTSUnRegisterSessionNotification(hwnd);
                     let _ = DestroyWindow(hwnd);
                 }
                 true

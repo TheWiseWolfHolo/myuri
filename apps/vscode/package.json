@@ -1,0 +1,83 @@
+{
+  "name": "myuri-selection",
+  "displayName": "Myuri 缪里",
+  "version": "1.0.0",
+  "description": "把明确选择的文字交给本机 Myuri，按文档版本安全应用改稿。",
+  "license": "Apache-2.0",
+  "publisher": "myuri",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "myuri.polish",
+        "category": "Myuri",
+        "title": "润色选区并预览改动",
+        "enablement": "editorHasSelection && !editorHasMultipleSelections"
+      },
+      {
+        "command": "myuri.translate",
+        "category": "Myuri",
+        "title": "翻译选区",
+        "enablement": "editorHasSelection && !editorHasMultipleSelections"
+      },
+      {
+        "command": "myuri.explain",
+        "category": "Myuri",
+        "title": "解释选区",
+        "enablement": "editorHasSelection && !editorHasMultipleSelections"
+      },
+      {
+        "command": "myuri.summarize",
+        "category": "Myuri",
+        "title": "总结选区",
+        "enablement": "editorHasSelection && !editorHasMultipleSelections"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "myuri.polish",
+          "when": "editorHasSelection && !editorHasMultipleSelections",
+          "group": "myuri@0"
+        },
+        {
+          "command": "myuri.translate",
+          "when": "editorHasSelection && !editorHasMultipleSelections",
+          "group": "myuri@1"
+        },
+        {
+          "command": "myuri.explain",
+          "when": "editorHasSelection && !editorHasMultipleSelections",
+          "group": "myuri@2"
+        },
+        {
+          "command": "myuri.summarize",
+          "when": "editorHasSelection && !editorHasMultipleSelections",
+          "group": "myuri@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Myuri",
+      "properties": {
+        "myuri.executable": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "description": "本机 myuri.exe 的完整路径"
+        }
+      }
+    }
+  }
+}

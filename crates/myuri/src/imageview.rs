@@ -1,8 +1,10 @@
 //! Image presentation and interactive lightbox preview shared by the assistant
 //! chat window and the conversation history view.
 
+use std::cell::Cell;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -14,6 +16,8 @@ use gpui_kit::{
 };
 use image::ImageDecoder;
 use image::metadata::Orientation;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Foundation::HWND;
 
 use myuri_core::image as core_image;
 
@@ -341,6 +345,84 @@ pub enum KeyOutcome {
     Copy,
 }
 
+/// Half-open bounds in the original, EXIF-oriented pixel grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Region {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+}
+
+impl Region {
+    fn visible(natural: (u32, u32), display: (f32, f32), stage: (f32, f32), pan: (f32, f32)) -> Option<Self> {
+        fn axis(pixels: u32, rendered: f32, viewport: f32, offset: f32) -> Option<(u32, u32)> {
+            if pixels == 0 || rendered <= 0.0 || viewport <= 0.0 { return None; }
+            if rendered <= viewport { return Some((0, pixels)); }
+            let edge = (rendered - viewport) * 0.5;
+            let start = f64::from(edge - offset.clamp(-edge, edge));
+            let ratio = f64::from(pixels) / f64::from(rendered);
+            let a = (start * ratio).round() as u32;
+            let b = ((start + f64::from(viewport)) * ratio).round() as u32;
+            (b > a).then_some((a, b.min(pixels)))
+        }
+        let (left, right) = axis(natural.0, display.0, stage.0, pan.0)?;
+        let (top, bottom) = axis(natural.1, display.1, stage.1, pan.1)?;
+        Some(Self { left, top, right, bottom })
+    }
+
+    fn between(a: (u32, u32), b: (u32, u32)) -> Self {
+        Self {
+            left: a.0.min(b.0), top: a.1.min(b.1),
+            right: a.0.max(b.0) + 1, bottom: a.1.max(b.1) + 1,
+        }
+    }
+
+    fn inside(self, other: Self) -> bool {
+        self.left >= other.left && self.top >= other.top && self.left < self.right
+            && self.right <= other.right && self.top < self.bottom && self.bottom <= other.bottom
+    }
+
+    fn pixel(self, at: (f32, f32), bounds: gpui_kit::Bounds<gpui_kit::Pixels>, natural: (u32, u32)) -> (u32, u32) {
+        let x = (at.0 - f32::from(bounds.origin.x)) / f32::from(bounds.size.width);
+        let y = (at.1 - f32::from(bounds.origin.y)) / f32::from(bounds.size.height);
+        (((x * natural.0 as f32) as u32).clamp(self.left, self.right - 1),
+         ((y * natural.1 as f32) as u32).clamp(self.top, self.bottom - 1))
+    }
+
+    /// GPUI already decoded and oriented the original into BGRA. Copy only
+    /// selected rows, preserving alpha. Never sample a scaled screen bitmap.
+    fn pixels(self, bytes: &[u8], natural: (u32, u32)) -> Result<image::RgbaImage, &'static str> {
+        let (w, h) = natural;
+        if !self.inside(Self { left: 0, top: 0, right: w, bottom: h })
+            || u64::from(w) * u64::from(h) != (bytes.len() / 4) as u64
+            || bytes.len() % 4 != 0
+        {
+            return Err("图片尺寸不符");
+        }
+        let width = self.right - self.left;
+        let height = self.bottom - self.top;
+        let count = u64::from(width) * u64::from(height);
+        // DIB and PNG both need a Windows global-memory allocation.
+        if count > 16_000_000 { return Err("裁区超过 1600 万像素"); }
+        let mut rgba = Vec::with_capacity(count as usize * 4);
+        for y in self.top..self.bottom {
+            let start = (y as usize * w as usize + self.left as usize) * 4;
+            rgba.extend_from_slice(&bytes[start..start + width as usize * 4]);
+        }
+        for p in rgba.chunks_exact_mut(4) { p.swap(0, 2); }
+        image::RgbaImage::from_raw(width, height, rgba).ok_or("裁区不可用")
+    }
+}
+
+#[derive(Default)]
+struct Crop {
+    selected: Option<Region>,
+    start: Option<(u32, u32)>,
+    pending: Option<Arc<()>>,
+    note: Option<&'static str>,
+}
+
 /// Interactive in-window image preview overlay state.
 pub struct Lightbox {
     pub items: Vec<LightboxItem>,
@@ -348,6 +430,7 @@ pub struct Lightbox {
     pub zoom: ZoomMode,
     /// Pan offset relative to stage center, in logical pixels.
     pub pan: (f32, f32),
+    crop: Option<Crop>,
     /// Active drag state: (start_x, start_y, start_pan_x, start_pan_y, moved).
     drag: Option<(f32, f32, f32, f32, bool)>,
     /// True right after a real pan drag ends so the subsequent click does not close.
@@ -368,6 +451,7 @@ impl Lightbox {
             items,
             zoom: ZoomMode::Fit,
             pan: (0.0, 0.0),
+            crop: None,
             drag: None,
             just_dragged: false,
             copied: false,
@@ -383,7 +467,7 @@ impl Lightbox {
 
     /// Available stage rectangle inside the window viewport.
     pub fn stage_size(viewport: (f32, f32)) -> (f32, f32) {
-        ((viewport.0 - 48.0).max(120.0), (viewport.1 - 116.0).max(120.0))
+        ((viewport.0 - 48.0).max(1.0), (viewport.1 - 116.0).max(1.0))
     }
 
     /// Scale factor that fits the current image into `stage` without upscaling.
@@ -428,7 +512,42 @@ impl Lightbox {
     }
 
     pub fn is_dragging(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some() || self.crop.as_ref().is_some_and(|c| c.start.is_some())
+    }
+
+    fn visible(&self, stage: (f32, f32)) -> Option<Region> {
+        Region::visible(self.current()?.media.dimensions(), self.display_size(stage), stage, self.pan)
+    }
+
+    fn selection(&self, stage: (f32, f32)) -> Option<Region> {
+        let visible = self.visible(stage)?;
+        let rect = self.crop.as_ref()?.selected.unwrap_or(visible);
+        rect.inside(visible).then_some(rect)
+    }
+
+    fn toggle_crop(&mut self) {
+        self.end_drag();
+        self.just_dragged = false;
+        self.crop = self.crop.is_none().then(Crop::default);
+    }
+
+    fn refresh_crop(&mut self) {
+        if let Some(crop) = self.crop.as_mut() {
+            // Never silently enlarge an explicit selection after zooming.
+            // A selection that moved offstage needs a new choice.
+            crop.start = None;
+            crop.pending = None;
+            crop.note = None;
+        }
+    }
+
+    fn select_pixel(&mut self, pixel: (u32, u32)) {
+        if let Some(crop) = self.crop.as_mut() {
+            crop.pending = None;
+            crop.note = None;
+            let start = *crop.start.get_or_insert(pixel);
+            crop.selected = Some(Region::between(start, pixel));
+        }
     }
 
     fn clamp_pan(&mut self, stage: (f32, f32)) {
@@ -440,6 +559,7 @@ impl Lightbox {
     }
 
     pub fn reset_view(&mut self) {
+        self.refresh_crop();
         self.zoom = ZoomMode::Fit;
         self.pan = (0.0, 0.0);
         self.drag = None;
@@ -449,6 +569,7 @@ impl Lightbox {
     pub fn prev(&mut self) {
         if self.items.len() > 1 {
             self.index = (self.index + self.items.len() - 1) % self.items.len();
+            self.crop = None;
             self.reset_view();
             self.copied = false;
             self.status = None;
@@ -458,6 +579,7 @@ impl Lightbox {
     pub fn next(&mut self) {
         if self.items.len() > 1 {
             self.index = (self.index + 1) % self.items.len();
+            self.crop = None;
             self.reset_view();
             self.copied = false;
             self.status = None;
@@ -473,6 +595,12 @@ impl Lightbox {
             self.reset_view();
             return;
         }
+        if next != current {
+            self.end_drag();
+            self.refresh_crop();
+            let ratio = next / current;
+            self.pan = (self.pan.0 * ratio, self.pan.1 * ratio);
+        }
         self.zoom = ZoomMode::Scale(next);
         self.clamp_pan(stage);
     }
@@ -486,6 +614,7 @@ impl Lightbox {
     }
 
     pub fn toggle_actual_size(&mut self, stage: (f32, f32)) {
+        self.refresh_crop();
         match self.zoom {
             ZoomMode::Scale(s) if (s - 1.0).abs() < 0.02 => self.reset_view(),
             _ => {
@@ -518,6 +647,8 @@ impl Lightbox {
     pub fn start_drag(&mut self, pos: (f32, f32), stage: (f32, f32)) {
         self.just_dragged = false;
         if self.can_pan(stage) {
+            self.refresh_crop();
+            self.clamp_pan(stage);
             self.drag = Some((pos.0, pos.1, self.pan.0, self.pan.1, false));
         }
     }
@@ -537,6 +668,9 @@ impl Lightbox {
     }
 
     pub fn end_drag(&mut self) {
+        if let Some(crop) = self.crop.as_mut() && crop.start.take().is_some() {
+            self.just_dragged = true;
+        }
         if let Some((_, _, _, _, moved)) = self.drag.take() {
             self.just_dragged = moved;
         }
@@ -582,6 +716,10 @@ impl Lightbox {
             };
         }
         match key {
+            "escape" if self.crop.is_some() => {
+                self.toggle_crop();
+                KeyOutcome::Handled
+            }
             "escape" => KeyOutcome::Close,
             "left" => {
                 self.prev();
@@ -612,6 +750,84 @@ impl Lightbox {
     }
 }
 
+fn copy_crop<V: 'static>(
+    host: &mut V,
+    stage: (f32, f32),
+    preview: Option<Region>,
+    image_id: u64,
+    access: impl Fn(&mut V) -> &mut Option<Lightbox> + Copy + 'static,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
+    let Some(lb) = access(host).as_mut() else { return };
+    let Some(item) = lb.current().filter(|item| item.media.gpui.id() == image_id) else { return };
+    let area = lb.selection(stage);
+    let natural = item.media.dimensions();
+    let image = item.media.gpui.clone();
+    let Some(crop) = lb.crop.as_mut() else { return };
+    if crop.pending.is_some() || crop.start.is_some() { return; }
+    let Some(area) = area.filter(|area| Some(*area) == preview) else {
+        crop.note = Some("裁区已变化，请重新框选");
+        return cx.notify();
+    };
+    let expected = crate::clipboard::sequence();
+    let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else {
+        crop.note = Some("无法确认当前窗口");
+        return cx.notify();
+    };
+    let owner = handle.hwnd.get();
+    let Some(rendered) = image.get_render_image(window, cx) else {
+        crop.note = Some("图片未就绪");
+        return cx.notify();
+    };
+    if rendered.frame_count() != 1 {
+        crop.note = Some("多帧图片无法确认当前帧");
+        return cx.notify();
+    }
+    let size = rendered.size(0);
+    if (u32::from(size.width), u32::from(size.height)) != natural {
+        crop.note = Some("预览与原图尺寸不符");
+        return cx.notify();
+    }
+    let job = Arc::new(());
+    crop.pending = Some(job.clone());
+    crop.note = None;
+    let viewport = window.viewport_size();
+    cx.notify();
+    let encode = cx.background_executor().spawn(async move {
+        let pixels = area.pixels(rendered.as_bytes(0).ok_or("图片内容不可用")?, natural)?;
+        let selected = image::DynamicImage::ImageRgba8(pixels);
+        let mut png = Cursor::new(Vec::new());
+        let mut bmp = Cursor::new(Vec::new());
+        selected.write_to(&mut png, image::ImageFormat::Png).map_err(|_| "无法编码 PNG")?;
+        selected.write_to(&mut bmp, image::ImageFormat::Bmp).map_err(|_| "无法编码位图")?;
+        Ok::<_, &'static str>((bmp.into_inner(), png.into_inner()))
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let result = encode.await;
+        let _ = this.update_in(cx, |host, window, cx| {
+            let Some(lb) = access(host).as_mut() else { return };
+            let current = lb.current().is_some_and(|item| item.media.gpui.id() == image_id)
+                && lb.selection(stage) == Some(area) && window.viewport_size() == viewport;
+            let Some(crop) = lb.crop.as_mut() else { return };
+            if !crop.pending.as_ref().is_some_and(|p| Arc::ptr_eq(p, &job)) { return; }
+            crop.pending = None;
+            crop.note = Some(match result {
+                Err(error) => error,
+                Ok(_) if !current || !window.is_window_active() => "窗口已变化，取消复制",
+                Ok((bmp, png)) => {
+                    if crate::clipboard::write_prepared_image(HWND(owner as _), &bmp, Some(&png), Some(expected)) {
+                        "已复制裁区"
+                    } else {
+                        "剪贴板已变化或不可用"
+                    }
+                }
+            });
+            cx.notify();
+        });
+    }).detach();
+}
+
 /// Render the full-window interactive lightbox overlay.
 pub fn render_lightbox<V: 'static>(
     lightbox: &Lightbox,
@@ -623,6 +839,15 @@ pub fn render_lightbox<V: 'static>(
 ) -> Option<Stateful<gpui_kit::Div>> {
     let item = lightbox.current()?.clone();
     let stage = Lightbox::stage_size(viewport);
+    let cropping = lightbox.crop.is_some();
+    let preview = lightbox.selection(stage);
+    let visible = lightbox.visible(stage);
+    let image_id = item.media.gpui.id();
+    // Both chat and settings embed this overlay at different offsets. Get
+    // the actual paint bounds in logical units, including mixed-DPI resizing.
+    let bounds = Rc::new(Cell::new(None));
+    let for_press = bounds.clone();
+    let for_drag = bounds.clone();
     let (display_w, display_h) = lightbox.display_size(stage);
     let (pan_x, pan_y) = {
         let max_x = ((display_w - stage.0) * 0.5).max(0.0);
@@ -651,15 +876,17 @@ pub fn render_lightbox<V: 'static>(
 
     // Center the image in the visual canvas between top bar (44px) and bottom toolbar (68px).
     let stage_center_x = viewport.0 * 0.5;
-    let stage_center_y = 44.0 + (viewport.1 - 112.0).max(120.0) * 0.5;
+    let stage_center_y = 46.0 + stage.1 * 0.5;
     let frame_w = display_w + 2.0;
     let frame_h = display_h + 2.0;
     let left = stage_center_x - frame_w * 0.5 + pan_x;
     let top = stage_center_y - frame_h * 0.5 + pan_y;
-    let rounded_frame: f32 = if can_pan { 0.0 } else { 10.0 };
+    let rounded_frame: f32 = if can_pan || cropping { 0.0 } else { 10.0 };
     let img_radius = (rounded_frame - 1.0).max(0.0);
 
-    let image_cursor = if dragging {
+    let image_cursor = if cropping && lightbox.drag.is_none() {
+        CursorStyle::Crosshair
+    } else if dragging {
         CursorStyle::ClosedHand
     } else if can_pan {
         CursorStyle::OpenHand
@@ -678,12 +905,21 @@ pub fn render_lightbox<V: 'static>(
     let zoom_label = lightbox.zoom_label(stage);
     let at_actual = matches!(lightbox.zoom, ZoomMode::Scale(s) if (s - 1.0).abs() < 0.02);
     let copied = lightbox.copied;
-    let status = lightbox.status.clone();
+    let (meta, status) = if let Some(crop) = lightbox.crop.as_ref() {
+        let label = preview.map_or_else(|| "请重新框选".to_string(), |r| {
+            format!("裁区 {} × {}", r.right - r.left, r.bottom - r.top)
+        });
+        match crop.note {
+            Some(note) => (None, Some(note.to_string())),
+            None => (Some(label), (viewport.0 >= 468.0).then(|| "拖选 · Shift 平移 · Ctrl+C 整图".into())),
+        }
+    } else {
+        (meta, lightbox.status.clone())
+    };
     let path_for_reveal = item.media.path.clone();
     let path_for_open = item.media.path.clone();
     let has_path = item.media.path.is_some();
-    let editable = item.editable;
-    let edit_bytes = editable.then(|| item.media.bytes().to_vec());
+    let edit_image = (!cropping && item.editable).then(|| item.media.gpui.clone());
 
     let bar_icon_btn = |id: &'static str, icon: &'static str, color: Rgba| {
         div()
@@ -722,6 +958,7 @@ pub fn render_lightbox<V: 'static>(
         .items_center()
         .gap(px(2.0))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation())
         .child(
             bar_icon_btn("lb-zoom-out", "icons/zoom-out.svg", palette.muted).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -800,7 +1037,7 @@ pub fn render_lightbox<V: 'static>(
                 .child("1:1"),
         )
         .child(divider())
-        .child(
+        .when(!cropping, |bar| bar.child(
             bar_icon_btn(
                 "lb-copy",
                 if copied {
@@ -817,9 +1054,31 @@ pub fn render_lightbox<V: 'static>(
             .on_click(cx.listener(move |this, _, window, cx| {
                 on_action(this, LightboxAction::Copy, window, cx);
             })),
-        );
+        ));
 
-    if has_path {
+    if let Some(crop) = lightbox.crop.as_ref() {
+        toolbar = toolbar.when(crop.selected.is_some(), |bar| bar.child(
+            div().id("lb-visible-area").h(px(28.0)).px(px(6.0)).rounded(px(7.0))
+                .flex().items_center().cursor_pointer().text_size(px(12.0))
+                .text_color(palette.muted).hover(move |style| style.bg(palette.selected))
+                .child("可见区")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(lb) = access(this).as_mut() && lb.crop.is_some() {
+                        lb.crop = Some(Crop::default());
+                        cx.notify();
+                    }
+                })),
+        )).child(
+            div().id("lb-copy-area").h(px(28.0)).px(px(8.0)).rounded(px(7.0))
+                .flex().items_center().cursor_pointer().text_size(px(12.0))
+                .bg(palette.accent_wash).text_color(palette.accent)
+                .hover(move |style| style.bg(palette.selected))
+                .child(if crop.pending.is_some() { "复制中…" } else { "复制裁区" })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    copy_crop(this, stage, preview, image_id, access, window, cx);
+                })),
+        );
+    } else if has_path {
         if let Some(path) = path_for_reveal {
             toolbar = toolbar.child(
                 bar_icon_btn("lb-reveal", "icons/folder-open.svg", palette.muted).on_click(
@@ -847,7 +1106,7 @@ pub fn render_lightbox<V: 'static>(
         );
     }
 
-    if let Some(bytes) = edit_bytes {
+    if let Some(image) = edit_image {
         toolbar = toolbar.child(divider()).child(
             div()
                 .id("lb-edit-ref")
@@ -863,7 +1122,7 @@ pub fn render_lightbox<V: 'static>(
                 .hover(move |style| style.bg(palette.selected))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    on_action(this, LightboxAction::EditReference(bytes.clone()), window, cx);
+                    on_action(this, LightboxAction::EditReference(image.bytes().to_vec()), window, cx);
                 }))
                 .child(
                     svg()
@@ -912,10 +1171,13 @@ pub fn render_lightbox<V: 'static>(
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if let Some(lb) = access(this).as_mut() {
                     if event.pressed_button == Some(MouseButton::Left) {
-                        if lb.update_drag(
-                            (f32::from(event.position.x), f32::from(event.position.y)),
-                            stage,
-                        ) {
+                        let pos = (f32::from(event.position.x), f32::from(event.position.y));
+                        if lb.crop.as_ref().is_some_and(|c| c.start.is_some())
+                            && let (Some(region), Some(frame)) = (visible, for_drag.get())
+                        {
+                            lb.select_pixel(region.pixel(pos, frame, (nw, nh)));
+                            cx.notify();
+                        } else if lb.update_drag(pos, stage) {
                             cx.notify();
                         }
                     } else if lb.is_dragging() {
@@ -936,11 +1198,13 @@ pub fn render_lightbox<V: 'static>(
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                let close = access(this)
-                    .as_mut()
-                    .is_some_and(Lightbox::consume_backdrop_click);
-                if close {
-                    on_action(this, LightboxAction::Close, window, cx);
+                if let Some(lb) = access(this).as_mut() && lb.consume_backdrop_click() {
+                    if lb.crop.is_some() {
+                        lb.toggle_crop();
+                        cx.notify();
+                    } else {
+                        on_action(this, LightboxAction::Close, window, cx);
+                    }
                 }
             }))
             // Stage image layer
@@ -964,7 +1228,13 @@ pub fn render_lightbox<V: 'static>(
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                             if let Some(lb) = access(this).as_mut() {
-                                if event.click_count >= 2 {
+                                if lb.crop.is_some() && !event.modifiers.shift {
+                                    if let (Some(region), Some(frame)) = (visible, for_press.get()) {
+                                        let pos = (f32::from(event.position.x), f32::from(event.position.y));
+                                        lb.end_drag();
+                                        lb.select_pixel(region.pixel(pos, frame, (nw, nh)));
+                                    }
+                                } else if event.click_count >= 2 && lb.crop.is_none() {
                                     lb.clear_dragged();
                                     lb.toggle_double_click(stage);
                                 } else {
@@ -984,11 +1254,27 @@ pub fn render_lightbox<V: 'static>(
                         }
                     }))
                     .child(
-                        img(item.media.gpui)
-                            .w(px(display_w))
-                            .h(px(display_h))
-                            .rounded(px(img_radius))
-                            .object_fit(ObjectFit::Contain),
+                        div().relative().w(px(display_w)).h(px(display_h))
+                            .child(img(item.media.gpui).size_full().rounded(px(img_radius)).object_fit(ObjectFit::Contain))
+                            .when(cropping, |frame| frame.child(gpui_kit::canvas(
+                                move |rect, _, _| bounds.set(Some(rect)),
+                                |_, _, _, _| {},
+                            ).absolute().inset_0()))
+                            .children(preview.map(|area| {
+                                let x = |n| display_w * (n as f32 / nw as f32);
+                                let y = |n| display_h * (n as f32 / nh as f32);
+                                let (l, t, r, b) = (x(area.left), y(area.top), x(area.right), y(area.bottom));
+                                let mask = |x: f32, y: f32, w: f32, h: f32| {
+                                    div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(rgba(0x090A0CA8))
+                                };
+                                div().absolute().inset_0()
+                                    .child(mask(0.0, 0.0, display_w, t))
+                                    .child(mask(0.0, b, display_w, display_h - b))
+                                    .child(mask(0.0, t, l, b - t))
+                                    .child(mask(r, t, display_w - r, b - t))
+                                    .child(div().absolute().left(px(l)).top(px(t))
+                                        .w(px(r - l)).h(px(b - t)).border_1().border_color(palette.accent))
+                            })),
                     ),
             )
             // Top bar: dimensions/index on the left, close button on the right
@@ -1000,10 +1286,12 @@ pub fn render_lightbox<V: 'static>(
                     .right(px(14.0))
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(6.0))
                     .child(
                         div()
                             .flex()
+                            .min_w(px(0.0))
+                            .flex_1()
                             .items_center()
                             .gap(px(6.0))
                             .children(meta.map(|text| {
@@ -1043,6 +1331,22 @@ pub fn render_lightbox<V: 'static>(
                             })),
                     )
                     .child(
+                        div().id("lb-crop").h(px(30.0)).px(px(9.0)).rounded(px(8.0)).flex_none()
+                            .border_1().border_color(bar_border).bg(bar_bg).shadow_sm()
+                            .flex().items_center().cursor_pointer()
+                            .text_size(px(12.0)).text_color(palette.ink)
+                            .hover(move |style| style.bg(palette.selected))
+                            .child(if cropping { "取消" } else { "裁区" })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(lb) = access(this).as_mut() {
+                                    lb.toggle_crop();
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(
                         div()
                             .id("lb-close")
                             .size(px(30.0))
@@ -1069,7 +1373,7 @@ pub fn render_lightbox<V: 'static>(
                     ),
             )
             // Left / Right gallery arrows when there are multiple images
-            .when(multi, |overlay| {
+            .when(multi && !cropping, |overlay| {
                 let arrow_top = (stage_center_y - 17.0).max(52.0);
                 overlay
                     .child(
@@ -1216,6 +1520,69 @@ mod tests {
         assert!((cw - 99.55).abs() < 0.2);
         assert!((iw - cw).abs() < 0.01);
         assert!((ih - ch).abs() < 0.01);
+    }
+
+    #[test]
+    fn crop_matches_source_pixels_at_zoom_limits_and_inset_origins() {
+        let source = (1600, 900);
+        let stage = (800.0, 600.0);
+        let scaled = (3200.0, 1800.0);
+        let middle = Region::visible(source, scaled, stage, (0.0, 0.0)).unwrap();
+        assert_eq!(middle, Region { left: 600, top: 300, right: 1000, bottom: 600 });
+        let corner = Region::visible(source, scaled, stage, (-9999.0, 9999.0)).unwrap();
+        assert_eq!(corner, Region { left: 1200, top: 0, right: 1600, bottom: 300 });
+        let full = Region::visible(source, (800.0, 450.0), stage, (0.0, 0.0)).unwrap();
+        assert_eq!(full, Region { left: 0, top: 0, right: 1600, bottom: 900 });
+        assert!(Region::visible((0, 1), (1.0, 1.0), stage, (0.0, 0.0)).is_none());
+
+        // The settings view and chat have different origins. The frame can
+        // also be shifted by fractional logical pixels on mixed-DPI displays.
+        let frame = gpui_kit::Bounds::new(
+            gpui_kit::point(px(150.25), px(44.5)),
+            gpui_kit::size(px(800.0), px(450.0)),
+        );
+        assert_eq!(full.pixel((150.75, 46.0), frame, source), (1, 3));
+        assert_eq!(full.pixel((1000.0, -200.0), frame, source), (1599, 0));
+        assert_eq!(Region::between((4, 3), (1, 2)), Region { left: 1, top: 2, right: 5, bottom: 4 });
+    }
+
+    #[test]
+    fn crop_keeps_bgra_alpha_and_excludes_other_pixels() {
+        let bgra = [1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 30, 40, 50, 60, 70, 80];
+        let strip = Region::between((1, 0), (1, 1));
+        assert_eq!(strip.pixels(&bgra, (2, 2)).unwrap().as_raw(), &[7, 6, 5, 8, 70, 60, 50, 80]);
+        let single = Region::between((1, 1), (1, 1));
+        assert_eq!(single.pixels(&bgra, (2, 2)).unwrap().dimensions(), (1, 1));
+        assert!(single.pixels(&bgra[..15], (2, 2)).is_err());
+        assert!(Region::between((0, 0), (2, 1)).pixels(&bgra, (2, 2)).is_err());
+    }
+
+    #[test]
+    fn crop_cancel_and_navigation_never_reuse_a_pending_copy() {
+        let media = MediaImage::from_bytes(sample_png(60, 40)).unwrap();
+        let item = LightboxItem { media, editable: false };
+        let mut lb = Lightbox::open(vec![item.clone(), item], 0).unwrap();
+        let stage = (30.0, 20.0);
+        lb.toggle_crop();
+        lb.select_pixel((4, 4));
+        lb.select_pixel((10, 8));
+        lb.end_drag();
+        assert_eq!(lb.selection(stage), Some(Region::between((4, 4), (10, 8))));
+        lb.crop.as_mut().unwrap().pending = Some(Arc::new(()));
+        lb.zoom_in(stage);
+        assert!(lb.crop.as_ref().unwrap().pending.is_none());
+        // Zoom takes the left edge of the selection out of view, so a larger
+        // visible area cannot replace it without another user choice.
+        assert!(lb.selection(stage).is_none());
+        lb.reset_view();
+        assert_eq!(lb.selection(stage), Some(Region::between((4, 4), (10, 8))));
+        assert_eq!(lb.handle_key("c", true, stage), KeyOutcome::Copy);
+        assert_eq!(lb.handle_key("escape", false, stage), KeyOutcome::Handled);
+        assert!(lb.crop.is_none());
+        lb.toggle_crop();
+        lb.next();
+        assert!(lb.crop.is_none());
+        assert_eq!(lb.handle_key("escape", false, stage), KeyOutcome::Close);
     }
 
     #[test]

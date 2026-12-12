@@ -1,0 +1,159 @@
+{
+  "elevenlabs": {
+    "sha256": "fd186a0ac47be01bb8d74727ee7fd7b73ccd502f5691505263b21693f3e42b0d",
+    "version": "1.0.0",
+    "replay": "aee47601e0e10963713272eb85aed3ce62837efc7a6b9459862f615973b1cb5e",
+    "source": "myuri-plugins/plugins/elevenlabs/1.0.0"
+  },
+  "evolink": {
+    "sha256": "327789900f09a26eadbd18257788de0d62cb68def0228a49dd34c021f424eb7f",
+    "version": "1.0.0",
+    "replay": "17b3be5da7f732e12a3f19d567f96bbf30d932ab1ab11a42012976a5a1d25d01",
+    "source": "myuri-plugins/plugins/evolink/1.0.0"
+  },
+  "gemini": {
+    "sha256": "c2ae90ad0460c2be35aa2f18713ef2a07bc5e1657d6134cc5c258da7bd067e99",
+    "version": "1.0.0",
+    "replay": "a5768a5826d7c6dced55fdd46237a1789232360ec6a1684f09b0de707d071cbc",
+    "source": "myuri-plugins/plugins/gemini/1.0.0"
+  },
+  "openai": {
+    "sha256": "75cd13a90f4795f89356d9456d4741b41d8102656503d4ad56823628d1270ebb",
+    "version": "1.0.0",
+    "replay": "a01ae5d711ccc16c2d51d9925d595cb4153c486fdbb914323eb130f4b7388e4f",
+    "source": "myuri-plugins/plugins/openai/1.0.0"
+  },
+  "soniox": {
+    "sha256": "dfaab9503eb0d26b08ed03bc171c90a0c08330d9f68e4157ac8c539af5c9627b",
+    "version": "1.0.0",
+    "replay": "672d4dd38a46849fbeeba541ad22a2047b8d8d54770eaf6141d05846a5e9f339",
+    "source": "myuri-plugins/plugins/soniox/1.0.0",
+    "alternate": {
+      "target": "https://tts-rt.soniox.com",
+      "when": [
+        "https://api.soniox.com",
+        "https://api.soniox.com/v1"
+      ]
+    }
+  },
+  "vertex": {
+    "sha256": "280656b697d502fda46aa42cadacbe5fc7cfd20a0039847dc516a03bbbeafa9c",
+    "version": "1.0.0",
+    "replay": "2eb1c3d08fce48e788d4d5b90217132991a91ac811684df181548ac54cfbfb6f",
+    "source": "myuri-plugins/plugins/vertex/1.0.0"
+  },
+  "wavespeed": {
+    "sha256": "fb5ba62d04e544499603ecb12b42a7a64289494f4f94b34f5fb9aa512a091f2b",
+    "version": "1.0.0",
+    "replay": "9ddbdb93a392aea047d60d3cdb30ea95bbc434ba79b338a404566c6dc82b8160",
+    "source": "myuri-plugins/plugins/wavespeed/1.0.0"
+  },
+  "xai": {
+    "sha256": "42ac5a5b12af7b1b0eb6b0613e550daed79ff31efec4a3731fb236a01699e3c5",
+    "version": "1.0.0",
+    "replay": "c7080d892537c98456f31c0a8ff642ce8899f7c3c19fef443f3f05e99d4ef0b3",
+    "source": "myuri-plugins/plugins/xai/1.0.0"
+  },
+  "featherless-native": {
+    "sha256": "14183255ca87e049e6bd1d9e4da00adb0d91a0da1dc01560443b31d839bf8804",
+    "version": "1.0.6",
+    "replay": "9c10126f922066420b27f7555e0b91661dda90ea5ef97cb647733f8b8d76ce1a",
+    "source": "myuri-plugins/plugins/featherless-native/1.0.6"
+  },
+  "fireworks-native": {
+    "sha256": "33c1d772c2d7487987319fee624e4937aa64a188343d7a7dae2fd1f8aed13a49",
+    "version": "1.0.3",
+    "replay": "61592d2cc9c49fbfe1d47de8ff77cb91721c7dc72c5050f9314b23bbb9637b53",
+    "source": "myuri-plugins/plugins/fireworks-native/1.0.3"
+  },
+  "groq-native": {
+    "sha256": "86ac39c5988c0598d2fd880aa2891543f58f74824fc9e0e1183d8c66bef18f11",
+    "version": "1.0.4",
+    "replay": "4ef355cc796611d70991a4450f24a515387936258563d01ffc6b6b550f1a803d",
+    "source": "myuri-plugins/plugins/groq-native/1.0.4"
+  },
+  "huggingface-native": {
+    "sha256": "861d9bc2091035118371770a93b6369c3ee71e3aa2de7e132147bede395c2ef7",
+    "version": "1.0.3",
+    "replay": "0096fb64bbbc32f031e03349895645b755fc3c504ff720dda2f5e6b38bb046ff",
+    "source": "myuri-plugins/plugins/huggingface-native/1.0.3"
+  },
+  "k-exaone-native": {
+    "sha256": "56cd09c8a86b960b70c2e6ca56d6f0e5cf94ced58037e42f5c285c4766df07e8",
+    "version": "1.0.3",
+    "replay": "717b4beaaef768a134e33e039f27f2cd5d809e4847ea2371ce34f925e7b4153b",
+    "source": "myuri-plugins/plugins/k-exaone-native/1.0.3"
+  },
+  "mercury-native": {
+    "sha256": "9d2cd33f280b6fe7ee96eb218a7cab0c181932a60ce2aac5ddc69c5c683429f0",
+    "version": "1.0.3",
+    "replay": "881840ae7d2345300bb2de0099af0f729333238545aae78a05064244b5f40455",
+    "source": "myuri-plugins/plugins/mercury-native/1.0.3"
+  },
+  "modelscope-native": {
+    "sha256": "3dc360765c1010a4b850c8ee3e34f9145e61b927c8938b947c6b32878708d38b",
+    "version": "1.0.3",
+    "replay": "8d46cb51ddd575072e665306ab42d95ab5fe9be27681c9077bdbc763ca8259ee",
+    "source": "myuri-plugins/plugins/modelscope-native/1.0.3"
+  },
+  "moonshot-native": {
+    "sha256": "6b201b0c49c1a70dd8a08f527abbebab1db63f63c704c26e786adf414cbe22d3",
+    "version": "1.0.3",
+    "replay": "4ab6c78c0c2953b93b12400ca4ba2bdbcf299eb2c30f64654675f415241b500a",
+    "source": "myuri-plugins/plugins/moonshot-native/1.0.3"
+  },
+  "nebius-native": {
+    "sha256": "2f9176020dd00859cb8beed3e8bc76a94f8917b8330a15234e3b5b51959589cc",
+    "version": "1.0.3",
+    "replay": "3a8b5b164e623fbc6662ecf62be92d80af3756373ad6fd561fbb3d8eaaa178a8",
+    "source": "myuri-plugins/plugins/nebius-native/1.0.3"
+  },
+  "nvidia-nim-native": {
+    "sha256": "72bc3b4afafa7acacfded85ddbfbf4824b797bd37a3b360f2641feb7c5abda70",
+    "version": "1.0.3",
+    "replay": "cb4c76d16759110c832b5fe986ba74d9f86e3d62ee050723fe8a81f40c46aadf",
+    "source": "myuri-plugins/plugins/nvidia-nim-native/1.0.3"
+  },
+  "ollama-native": {
+    "sha256": "a289ab7035e3523366e1145e9c9255598958d313a5956de7841512940e1dea37",
+    "version": "1.0.3",
+    "replay": "0cb64b7a0ff9649c0195333916ab33dbe725f70eac173a547f206c5e01135384",
+    "source": "myuri-plugins/plugins/ollama-native/1.0.3"
+  },
+  "poolside-native": {
+    "sha256": "9a0d1a537c3e24ee7b58cf6db26fa860711a8beebabdf750264a8f90b5bf3fac",
+    "version": "1.0.5",
+    "replay": "a0b190e8af24fb270c14c17f85c631a6b2112fdd3ac90bcb72a2c564daaa6e6e",
+    "source": "myuri-plugins/plugins/poolside-native/1.0.5"
+  },
+  "tokenrhythm-native": {
+    "sha256": "5c0c1cf9fe2ac35209e181176faa51cbf4f8d8219af0dcbc6a99fff2e8232783",
+    "version": "1.0.3",
+    "replay": "b680b30f8d0715394fe6aa08ec44f6386e17aded11bfe99df73ddf9b05b20fc9",
+    "source": "myuri-plugins/plugins/tokenrhythm-native/1.0.3"
+  },
+  "vercel-native": {
+    "sha256": "7b9dcc87309e004bd4b4d8ec9f87f5c3429ec1cc5d9dbf9af11641fc4dbc7bf7",
+    "version": "1.0.5",
+    "replay": "ba4585c647bf73161ae8ceb9729362a623117ea162eabd93b9ceef049b106cdb",
+    "source": "myuri-plugins/plugins/vercel-native/1.0.5"
+  },
+  "sarvam-native": {
+    "sha256": "04bafbb085710160a0b450b3eae0f86ef2f172987592ad1e65b6c1d43be544d9",
+    "version": "1.0.3",
+    "replay": "7cec8f00ba3309eb04d9dcafe267a238732b90e27eadcb66950f5464a7a2f600",
+    "source": "myuri-plugins/plugins/sarvam-native/1.0.3"
+  },
+  "minimax-native": {
+    "sha256": "66bf5b7ab7037f5a81ba14d98781909440c541c4fee1a08e7f2a795246659555",
+    "version": "1.0.4",
+    "replay": "373a115d0a3369b26307082ce50542f8d0a1e1e33f623501f217006a75f08b64",
+    "source": "myuri-plugins/plugins/minimax-native/1.0.4"
+  },
+  "subq-native": {
+    "sha256": "7a2fe318b800ea404172a7a7a27ed3e2eca10f5b87981c3fbaaf0e4303a3d3d7",
+    "version": "1.0.2",
+    "replay": "5223001ecae44f2ce15f777bd2ebd60ddf01c7ae82ea977510d271c321d1ff79",
+    "source": "myuri-plugins/plugins/subq-native/1.0.2"
+  }
+}

@@ -4,7 +4,6 @@
 
 use serde_json::{Value, json};
 
-use crate::config::SpeechApi;
 use crate::image::{self, Upload};
 use crate::llm::{HttpRequest, url_encode};
 
@@ -73,129 +72,7 @@ pub fn multipart(fields: &[(&str, &str)], file: (&str, &str, &[u8])) -> (Vec<u8>
     )
 }
 
-fn request(api: SpeechApi, base: &str, key: &str, path: &str, body: Value) -> HttpRequest {
-    let base = base.trim_end_matches('/');
-    let auth = match api {
-        SpeechApi::Elevenlabs => ("xi-api-key".to_string(), key.to_string()),
-        _ => ("authorization".to_string(), format!("Bearer {key}")),
-    };
-    HttpRequest {
-        url: format!("{base}{path}"),
-        headers: vec![auth, ("content-type".into(), "application/json".into())],
-        body,
-    }
-}
-
-/// Text to speech with the provider's default options and a voice override.
-pub fn tts(
-    api: SpeechApi,
-    base: &str,
-    key: &str,
-    model: &str,
-    voice: &str,
-    text: &str,
-) -> HttpRequest {
-    tts_with_options(
-        api,
-        base,
-        key,
-        model,
-        text,
-        &TtsOptions {
-            voice: voice.into(),
-            ..Default::default()
-        },
-    )
-}
-
 const ELEVENLABS_PCM: &str = "pcm_24000";
-
-pub fn tts_with_options(
-    api: SpeechApi,
-    base: &str,
-    key: &str,
-    model: &str,
-    text: &str,
-    options: &TtsOptions,
-) -> HttpRequest {
-    let voice = options.voice.as_str();
-    let language = explicit_language(&options.language);
-    match api {
-        SpeechApi::Elevenlabs => {
-            let voice = if voice.is_empty() {
-                "21m00Tcm4TlvDq8ikWAM"
-            } else {
-                voice
-            };
-            let format = elevenlabs_format(&options.output_format);
-            let mut body = json!({ "text": text, "model_id": model });
-            let settings: serde_json::Map<String, Value> = [
-                ("stability", options.stability),
-                ("similarity_boost", options.similarity_boost),
-                ("style", options.style),
-                ("speed", options.speed.map(|speed| speed.clamp(0.7, 1.2))),
-            ]
-            .into_iter()
-            .filter_map(|(name, value)| Some((name.to_string(), json!(rounded(value?)))))
-            .collect();
-            if !settings.is_empty() {
-                body["voice_settings"] = Value::Object(settings);
-            }
-            if let Some(language) = language {
-                body["language_code"] = json!(language);
-            }
-            request(
-                api,
-                base,
-                key,
-                &format!(
-                    "/text-to-speech/{}?output_format={}",
-                    url_encode(voice),
-                    url_encode(&format)
-                ),
-                body,
-            )
-        }
-        // The official Soniox TTS endpoint uses a separate host. Proxies use
-        // the configured base for both speech APIs.
-        SpeechApi::Soniox => {
-            let mut body = json!({
-                "model": model,
-                "language": language.unwrap_or_else(|| speech_language(text)),
-                "voice": if voice.is_empty() { "default" } else { voice },
-                "audio_format": "wav",
-                "text": text,
-            });
-            if let Some(speed) = options.speed {
-                body["speed"] = json!(rounded(speed.clamp(0.7, 1.3)));
-            }
-            request(
-                api,
-                match base.trim_end_matches('/') {
-                    "https://api.soniox.com" | "https://api.soniox.com/v1" => {
-                        "https://tts-rt.soniox.com"
-                    }
-                    _ => base,
-                },
-                key,
-                "/tts",
-                body,
-            )
-        }
-        SpeechApi::Openai => {
-            let mut body = json!({
-                "model": model,
-                "voice": if voice.is_empty() { "alloy" } else { voice },
-                "input": text,
-                "response_format": "wav",
-            });
-            if let Some(speed) = options.speed {
-                body["speed"] = json!(rounded(speed));
-            }
-            request(api, base, key, "/audio/speech", body)
-        }
-    }
-}
 
 fn explicit_language(language: &str) -> Option<&str> {
     let language = language.trim();
@@ -232,237 +109,254 @@ fn rounded(value: f32) -> f64 {
     (f64::from(value) * 1000.0).round() / 1000.0
 }
 
-/// The response body in the format requested from the speech provider.
-pub fn tts_audio(api: SpeechApi, body: &[u8], output_format: &str) -> Result<Audio, String> {
-    if api != SpeechApi::Elevenlabs || body.starts_with(b"RIFF") {
-        return Ok(Audio::Wav(body.to_vec()));
-    }
-    let format = validate_elevenlabs_format(output_format)?;
-    match format.split('_').next() {
-        Some("wav") => Ok(Audio::Wav(body.to_vec())),
-        Some("mp3") => Ok(Audio::Mp3(body.to_vec())),
-        Some("pcm") => {
-            let rate = format
-                .strip_prefix("pcm_")
-                .and_then(|rate| rate.parse().ok())
-                .unwrap();
-            Ok(Audio::Pcm {
-                rate,
-                bytes: body.to_vec(),
-            })
-        }
-        _ => unreachable!(),
-    }
-}
+use crate::plugins::{Adapter, Directory, Job, render};
 
-/// A request listing the voices a provider offers, if it has such an endpoint.
-pub fn voices(api: SpeechApi, base: &str, key: &str) -> Option<HttpRequest> {
-    match api {
-        SpeechApi::Elevenlabs => Some(request(api, base, key, "/voices", Value::Null)),
-        _ => None,
-    }
-}
-
-/// The voice_id/name pairs out of ElevenLabs' `GET /voices` reply.
-pub fn read_voices(body: &str) -> Vec<Voice> {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|json| json.get("voices")?.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|voice| {
-            Some(Voice {
-                id: voice.get("voice_id")?.as_str()?.to_string(),
-                name: voice
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
+impl Adapter {
+    pub fn tts_request(
+        &self,
+        base: &str,
+        key: &str,
+        model: &str,
+        text: &str,
+        options: &TtsOptions,
+    ) -> Result<HttpRequest, String> {
+        let s = self.speech.as_ref().ok_or("此适配没有语音能力")?;
+        let base = base.trim_end_matches('/');
+        let target = s
+            .alternate
+            .as_ref()
+            .filter(|a| a.when.iter().any(|v| v == base))
+            .map_or(base, |a| a.target.as_str());
+        let voice = if options.voice.is_empty() {
+            &s.voice
+        } else {
+            &options.voice
+        };
+        let format = if s.formats {
+            validate_elevenlabs_format(if options.output_format.is_empty() {
+                s.default_format.as_deref().unwrap_or_default()
+            } else {
+                &options.output_format
+            })?
+        } else {
+            String::new()
+        };
+        let path = s
+            .tts
+            .replace("{voice}", &url_encode(voice))
+            .replace("{format}", &url_encode(&format));
+        let language = explicit_language(&options.language);
+        let wire_model = self
+            .models
+            .get(model)
+            .and_then(|m| m.alias.as_deref())
+            .unwrap_or(model);
+        let body = render(&s.body, |token| {
+            Ok(match token {
+                "text" => Some(json!(text)),
+                "model" => Some(json!(wire_model)),
+                "voice" => Some(json!(voice)),
+                "speed" => options
+                    .speed
+                    .map(|v| json!(rounded(v.clamp(s.speed[0], s.speed[1])))),
+                "language" => language.map(|l| json!(l)),
+                "detected" => Some(json!(language.unwrap_or_else(|| speech_language(text)))),
+                "style" => options.style.map(|v| json!(rounded(v))),
+                "stability" => options.stability.map(|v| json!(rounded(v))),
+                "similarity" => options.similarity_boost.map(|v| json!(rounded(v))),
+                _ => return Err(format!("未知语音参数 {token}")),
             })
+        })?;
+        Ok(HttpRequest {
+            url: crate::plugins::endpoint(target, &path)?,
+            headers: self.auth.headers(key),
+            body,
         })
-        .collect()
-}
+    }
 
-/// A GET request to list the speech models if the API exposes a catalog.
-pub fn models_request(api: SpeechApi, base: &str, key: &str) -> Option<HttpRequest> {
-    match api {
-        SpeechApi::Elevenlabs | SpeechApi::Openai => {
-            Some(request(api, base, key, "/models", Value::Null))
+    pub fn decode_audio(&self, body: &[u8], format: &str) -> Result<Audio, String> {
+        let s = self.speech.as_ref().ok_or("此适配没有语音能力")?;
+        if !s.formats || body.starts_with(b"RIFF") {
+            return Ok(Audio::Wav(body.to_vec()));
         }
-        SpeechApi::Soniox => None,
+        let normalized = validate_elevenlabs_format(if format.is_empty() {
+            s.default_format.as_deref().unwrap_or_default()
+        } else {
+            format
+        })?;
+        match normalized.split('_').next() {
+            Some("wav") => Ok(Audio::Wav(body.to_vec())),
+            Some("mp3") => Ok(Audio::Mp3(body.to_vec())),
+            Some("pcm") => {
+                let rate = normalized[4..].parse().map_err(|_| "采样率无效")?;
+                Ok(Audio::Pcm {
+                    rate,
+                    bytes: body.to_vec(),
+                })
+            }
+            _ => Err("音频格式无效".into()),
+        }
+    }
+
+    pub fn stt_upload(
+        &self,
+        base: &str,
+        key: &str,
+        model: &str,
+        audio: &[u8],
+    ) -> Result<(HttpRequest, Vec<u8>), String> {
+        let speech = self.speech.as_ref().ok_or("此适配没有语音识别能力")?;
+        let model = self
+            .models
+            .get(model)
+            .and_then(|m| m.alias.as_deref())
+            .unwrap_or(model);
+        let values = render(&speech.fields, |t| {
+            if t == "model" {
+                Ok(Some(json!(model)))
+            } else {
+                Err(format!("不支持的上传字段 {t}"))
+            }
+        })?;
+        let fields = values
+            .as_object()
+            .ok_or("语音参数无效")?
+            .iter()
+            .map(|(k, v)| {
+                v.as_str()
+                    .map(|s| (k.as_str(), s))
+                    .ok_or("上传参数必须是文本")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let (body, boundary) = multipart(&fields, (&speech.file, "audio.wav", audio));
+        let mut headers = self.auth.headers(key);
+        headers[1].1 = format!("multipart/form-data; boundary={boundary}");
+        let url = crate::plugins::endpoint(base, &speech.upload)?;
+        Ok((
+            HttpRequest {
+                url,
+                headers,
+                body: Value::Null,
+            },
+            body,
+        ))
+    }
+
+    pub fn start_transcription(&self, model: &str, file: &str) -> Result<Value, String> {
+        let job = self
+            .speech
+            .as_ref()
+            .and_then(|s| s.job.as_ref())
+            .ok_or("适配未声明转写任务")?;
+        let model = self
+            .models
+            .get(model)
+            .and_then(|m| m.alias.as_deref())
+            .unwrap_or(model);
+        render(&job.body, |t| {
+            Ok(Some(match t {
+                "model" => json!(model),
+                "file" => json!(file),
+                _ => return Err(format!("不支持的任务字段 {t}")),
+            }))
+        })
+    }
+
+    pub fn transcript(&self, body: &str) -> Result<String, String> {
+        let speech = self.speech.as_ref().ok_or("此适配没有语音识别能力")?;
+        let reply: Value = serde_json::from_str(body).map_err(|_| "上游的回答不是 JSON")?;
+        speech
+            .transcript
+            .iter()
+            .find_map(|field| reply.get(field)?.as_str().map(str::to_string))
+            .ok_or_else(|| "上游的转写结果里没有文字".to_string())
+    }
+
+    pub fn directory_request(
+        &self,
+        dir: &Directory,
+        base: &str,
+        key: &str,
+    ) -> Result<HttpRequest, String> {
+        Ok(HttpRequest {
+            url: crate::plugins::endpoint(base, &dir.path)?,
+            headers: self.auth.headers(key),
+            body: Value::Null,
+        })
     }
 }
 
-/// The ASR and TTS models in a provider's catalog, in upstream order.
-pub fn parse_models(api: SpeechApi, body: &str) -> Result<(Vec<String>, Vec<String>), String> {
-    let response: Value =
-        serde_json::from_str(body).map_err(|_| "上游的回答不是 JSON".to_string())?;
-    let mut asr = Vec::new();
-    let mut tts = Vec::new();
-    match api {
-        SpeechApi::Elevenlabs => {
-            let models = response.as_array().ok_or("上游的回答里没有模型列表")?;
-            for model in models {
-                let Some(id) = model.get("model_id").and_then(Value::as_str) else {
-                    continue;
-                };
-                if model["can_do_text_to_speech"] == true
-                    && !tts.iter().any(|existing| existing == id)
-                {
-                    tts.push(id.to_string());
-                }
+impl Job {
+    pub fn complete(&self, body: &str) -> Result<bool, String> {
+        let reply: Value = serde_json::from_str(body).map_err(|_| "上游的回答不是 JSON")?;
+        let status = reply[&self.status].as_str().ok_or("任务状态无效")?;
+        if self.failure.iter().any(|s| s == status) {
+            return Err(reply["error_message"]
+                .as_str()
+                .unwrap_or("上游转写失败")
+                .to_string());
+        }
+        Ok(self.success.iter().any(|s| s == status))
+    }
+}
+
+impl Directory {
+    fn entries<'a>(&self, reply: &'a Value) -> Result<&'a [Value], String> {
+        let list = if self.list.is_empty() {
+            reply
+        } else {
+            &reply[&self.list]
+        };
+        list.as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| "上游返回的目录格式无效".into())
+    }
+    pub fn voices(&self, body: &str) -> Result<Vec<Voice>, String> {
+        let reply: Value = serde_json::from_str(body).map_err(|_| "音色列表不是 JSON")?;
+        Ok(self
+            .entries(&reply)?
+            .iter()
+            .filter_map(|row| {
+                Some(Voice {
+                    id: row.get(&self.id)?.as_str()?.to_string(),
+                    name: row
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+            })
+            .collect())
+    }
+    pub fn speech_models(&self, body: &str) -> Result<(Vec<String>, Vec<String>), String> {
+        let reply: Value = serde_json::from_str(body).map_err(|_| "模型列表不是 JSON")?;
+        let (mut asr, mut tts) = (Vec::new(), Vec::new());
+        for row in self.entries(&reply)? {
+            let Some(id) = row[&self.id].as_str() else {
+                continue;
+            };
+            if self
+                .enabled
+                .as_ref()
+                .is_some_and(|field| row[field] != true)
+            {
+                continue;
+            }
+            let lower = id.to_ascii_lowercase();
+            let chosen = if self.recognition.iter().any(|v| lower.contains(v)) {
+                &mut asr
+            } else if self.synthesis.is_empty() || self.synthesis.iter().any(|v| lower.contains(v))
+            {
+                &mut tts
+            } else {
+                continue;
+            };
+            if !chosen.iter().any(|s| s == id) {
+                chosen.push(id.to_string());
             }
         }
-        SpeechApi::Openai => {
-            let models = response
-                .get("data")
-                .and_then(Value::as_array)
-                .ok_or("上游的回答里没有模型列表")?;
-            for model in models {
-                let Some(id) = model.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                let name = id.to_ascii_lowercase();
-                let list = if name.contains("whisper") || name.contains("transcribe") {
-                    &mut asr
-                } else if name.contains("tts") || name.contains("speech") {
-                    &mut tts
-                } else {
-                    continue;
-                };
-                if !list.iter().any(|existing| existing == id) {
-                    list.push(id.to_string());
-                }
-            }
-        }
-        SpeechApi::Soniox => return Err("这个语音接口没有模型列表".into()),
+        Ok((asr, tts))
     }
-    Ok((asr, tts))
-}
-
-/// Speech to text: the first step of the call, or the whole call.
-/// Returns (request, multipart body, content type) — the request body field
-/// is unused for multipart posts.
-pub fn stt(
-    api: SpeechApi,
-    base: &str,
-    key: &str,
-    model: &str,
-    audio: &[u8],
-) -> (HttpRequest, Vec<u8>, String) {
-    match api {
-        SpeechApi::Elevenlabs => {
-            let (body, boundary) = multipart(&[("model_id", model)], ("file", "audio.wav", audio));
-            let mut request = request(api, base, key, "/speech-to-text", Value::Null);
-            request.headers[1] = (
-                "content-type".into(),
-                format!("multipart/form-data; boundary={boundary}"),
-            );
-            (request, body, String::new())
-        }
-        // Soniox transcribes asynchronously: upload the file first.
-        SpeechApi::Soniox => {
-            let (body, boundary) = multipart(&[], ("file", "audio.wav", audio));
-            let mut request = request(api, base, key, "/files", Value::Null);
-            request.headers[1] = (
-                "content-type".into(),
-                format!("multipart/form-data; boundary={boundary}"),
-            );
-            (request, body, String::new())
-        }
-        SpeechApi::Openai => {
-            let (body, boundary) = multipart(
-                &[("model", model), ("response_format", "json")],
-                ("file", "audio.wav", audio),
-            );
-            let mut request = request(api, base, key, "/audio/transcriptions", Value::Null);
-            request.headers[1] = (
-                "content-type".into(),
-                format!("multipart/form-data; boundary={boundary}"),
-            );
-            (request, body, String::new())
-        }
-    }
-}
-
-/// The file id Soniox answers `POST /files` with.
-pub fn read_file_id(body: &str) -> Option<String> {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|json| json.get("id")?.as_str().map(str::to_string))
-}
-
-/// Ask Soniox to start transcribing the uploaded file.
-pub fn soniox_transcribe(base: &str, key: &str, model: &str, file_id: &str) -> HttpRequest {
-    request(
-        SpeechApi::Soniox,
-        base,
-        key,
-        "/transcriptions",
-        json!({ "model": model, "file_id": file_id }),
-    )
-}
-
-/// Poll a Soniox transcription: GET /transcriptions/{id}.
-pub fn soniox_poll(base: &str, key: &str, id: &str) -> HttpRequest {
-    request(
-        SpeechApi::Soniox,
-        base,
-        key,
-        &format!("/transcriptions/{id}"),
-        Value::Null,
-    )
-}
-
-/// Fetch a finished Soniox transcript: GET /transcriptions/{id}/transcript.
-pub fn soniox_transcript(base: &str, key: &str, id: &str) -> HttpRequest {
-    request(
-        SpeechApi::Soniox,
-        base,
-        key,
-        &format!("/transcriptions/{id}/transcript"),
-        Value::Null,
-    )
-}
-
-/// A Soniox transcription's status, and whether it is done.
-pub fn read_status(body: &str) -> Result<bool, String> {
-    let json: Value = serde_json::from_str(body).map_err(|_| "上游的回答不是 JSON".to_string())?;
-    match json.get("status").and_then(Value::as_str) {
-        Some("completed") => Ok(true),
-        Some("error") => {
-            let reason = json
-                .get("error_message")
-                .and_then(Value::as_str)
-                .unwrap_or("上游转写失败");
-            Err(reason.to_string())
-        }
-        _ => Ok(false),
-    }
-}
-
-/// Delete a Soniox resource (file or transcription). Best effort.
-pub fn soniox_delete(base: &str, key: &str, kind: &str, id: &str) -> HttpRequest {
-    let mut request = request(
-        SpeechApi::Soniox,
-        base,
-        key,
-        &format!("/{kind}/{id}"),
-        Value::Null,
-    );
-    // The application swaps POST for DELETE; this flag marks it.
-    request.body = json!({ "_method": "DELETE" });
-    request
-}
-
-/// The transcribed text out of a reply: `text` or nested under `transcript`.
-pub fn read_text(body: &str) -> Result<String, String> {
-    let json: Value = serde_json::from_str(body).map_err(|_| "上游的回答不是 JSON".to_string())?;
-    json.get("text")
-        .or_else(|| json.get("transcript"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| "上游的转写结果里没有文字".to_string())
 }
 
 fn speech_language(text: &str) -> &'static str {
@@ -491,6 +385,73 @@ fn speech_language(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::SpeechApi;
+
+    fn fixture(api: SpeechApi) -> std::sync::Arc<Adapter> {
+        crate::plugins::resolve(api.as_str()).unwrap()
+    }
+    fn tts_with_options(
+        api: SpeechApi,
+        base: &str,
+        key: &str,
+        model: &str,
+        text: &str,
+        opts: &TtsOptions,
+    ) -> HttpRequest {
+        fixture(api)
+            .tts_request(base, key, model, text, opts)
+            .unwrap()
+    }
+    fn tts(
+        api: SpeechApi,
+        base: &str,
+        key: &str,
+        model: &str,
+        voice: &str,
+        text: &str,
+    ) -> HttpRequest {
+        tts_with_options(
+            api,
+            base,
+            key,
+            model,
+            text,
+            &TtsOptions {
+                voice: voice.into(),
+                ..Default::default()
+            },
+        )
+    }
+    fn tts_audio(api: SpeechApi, body: &[u8], format: &str) -> Result<Audio, String> {
+        fixture(api).decode_audio(body, format)
+    }
+    fn models_request(api: SpeechApi, base: &str, key: &str) -> Option<HttpRequest> {
+        let p = fixture(api);
+        Some(
+            p.directory_request(p.speech.as_ref()?.models.as_ref()?, base, key)
+                .unwrap(),
+        )
+    }
+    fn parse_models(api: SpeechApi, body: &str) -> Result<(Vec<String>, Vec<String>), String> {
+        fixture(api)
+            .speech
+            .as_ref()
+            .unwrap()
+            .models
+            .as_ref()
+            .unwrap()
+            .speech_models(body)
+    }
+    fn stt(
+        api: SpeechApi,
+        base: &str,
+        key: &str,
+        model: &str,
+        audio: &[u8],
+    ) -> (HttpRequest, Vec<u8>, ()) {
+        let (request, body) = fixture(api).stt_upload(base, key, model, audio).unwrap();
+        (request, body, ())
+    }
 
     #[test]
     fn wav_wraps_pcm() {
@@ -643,7 +604,10 @@ mod tests {
             &options,
         );
         assert_eq!(soniox_clamped.body["speed"], 1.3);
-        assert_eq!(validate_elevenlabs_format("  MP3_44100_128 ").unwrap(), "mp3_44100_128");
+        assert_eq!(
+            validate_elevenlabs_format("  MP3_44100_128 ").unwrap(),
+            "mp3_44100_128"
+        );
         assert!(validate_elevenlabs_format("opus_48000_128").is_err());
         options.language = "auto".into();
         let soniox = tts_with_options(
@@ -708,20 +672,34 @@ mod tests {
         assert_eq!(req.url, "https://api.soniox.com/v1/files");
         assert!(String::from_utf8_lossy(&body).contains("name=\"file\""));
 
-        assert_eq!(read_file_id("{\"id\":\"f1\"}"), Some("f1".into()));
-        let start = soniox_transcribe("https://api.soniox.com/v1", "k", "stt", "f1");
-        assert_eq!(start.body["file_id"], "f1");
-        assert_eq!(read_status("{\"status\":\"completed\"}"), Ok(true));
-        assert_eq!(read_status("{\"status\":\"transcribing\"}"), Ok(false));
-        assert!(read_status("{\"status\":\"error\",\"error_message\":\"bad\"}").is_err());
-        assert_eq!(read_text("{\"text\":\"你好\"}").unwrap(), "你好");
+        let plugin = fixture(SpeechApi::Soniox);
+        let job = plugin.speech.as_ref().unwrap().job.as_ref().unwrap();
+        assert_eq!(
+            crate::plugins::resource_id(&json!({"id":"f1"}), &job.file_id),
+            Ok("f1".into())
+        );
+        let start = plugin.start_transcription("stt", "f1").unwrap();
+        assert_eq!(start["file_id"], "f1");
+        assert_eq!(job.complete("{\"status\":\"completed\"}"), Ok(true));
+        assert_eq!(job.complete("{\"status\":\"transcribing\"}"), Ok(false));
+        assert!(
+            job.complete("{\"status\":\"error\",\"error_message\":\"bad\"}")
+                .is_err()
+        );
+        assert_eq!(plugin.transcript("{\"text\":\"你好\"}").unwrap(), "你好");
     }
 
     #[test]
     fn voices_are_read() {
-        let voices = read_voices(
-            "{\"voices\":[{\"voice_id\":\"v1\",\"name\":\"Alice\"},{\"voice_id\":\"v2\"}]}",
-        );
+        let voices = fixture(SpeechApi::Elevenlabs)
+            .speech
+            .as_ref()
+            .unwrap()
+            .voices
+            .as_ref()
+            .unwrap()
+            .voices("{\"voices\":[{\"voice_id\":\"v1\",\"name\":\"Alice\"},{\"voice_id\":\"v2\"}]}")
+            .unwrap();
         assert_eq!(voices.len(), 2);
         assert_eq!(voices[0].name, "Alice");
         assert!(voices[1].name.is_empty());

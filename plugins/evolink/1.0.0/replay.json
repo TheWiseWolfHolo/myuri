@@ -1,0 +1,39 @@
+{
+  "controls": [
+    "nano-banana",
+    "quality",
+    "1K"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": null,
+    "complete": false
+  },
+  "kind": "image",
+  "model": "art-model",
+  "path": "/images/generations",
+  "pending": {
+    "id": "j2",
+    "status": "processing"
+  },
+  "query": "/tasks/j2",
+  "reply": {
+    "status": "completed",
+    "results": [
+      {
+        "b64_json": "QUJD"
+      }
+    ]
+  },
+  "base64": "QUJD"
+}

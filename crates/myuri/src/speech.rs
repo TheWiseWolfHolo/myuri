@@ -2,7 +2,6 @@
 //! `[speech]`, playback through PlaySoundW and recording through waveIn.
 //! Everything that talks to a service blocks; call it off the UI thread.
 
-use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
@@ -15,26 +14,31 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Media::Audio::{
     CALLBACK_NULL, HWAVEIN, PlaySoundW, SND_ASYNC, SND_FLAGS, SND_MEMORY, SND_NODEFAULT, SND_PURGE,
-    WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEHDR, WAVEFORMATEX, WHDR_DONE, waveInAddBuffer,
-    waveInClose, waveInOpen, waveInPrepareHeader, waveInReset, waveInStart, waveInStop,
-    waveInUnprepareHeader,
+    WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, WHDR_DONE, waveInAddBuffer, waveInClose,
+    waveInOpen, waveInPrepareHeader, waveInReset, waveInStart, waveInStop, waveInUnprepareHeader,
 };
 use windows::Win32::Media::Multimedia::{
-    MCI_CLOSE, MCI_FORMAT_MILLISECONDS, MCI_OPEN, MCI_OPEN_ELEMENT, MCI_OPEN_PARMSW,
-    MCI_OPEN_TYPE, MCI_PLAY, MCI_PLAY_PARMS, MCI_SET, MCI_SET_PARMS, MCI_SET_TIME_FORMAT,
-    MCI_STATUS, MCI_STATUS_ITEM, MCI_STATUS_LENGTH, MCI_STATUS_PARMS, MCI_WAIT, mciSendCommandW,
+    MCI_CLOSE, MCI_FORMAT_MILLISECONDS, MCI_OPEN, MCI_OPEN_ELEMENT, MCI_OPEN_PARMSW, MCI_OPEN_TYPE,
+    MCI_PLAY, MCI_PLAY_PARMS, MCI_SET, MCI_SET_PARMS, MCI_SET_TIME_FORMAT, MCI_STATUS,
+    MCI_STATUS_ITEM, MCI_STATUS_LENGTH, MCI_STATUS_PARMS, MCI_WAIT, mciSendCommandW,
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::core::{PCWSTR, w};
 
-use myuri_core::config::{SpeechApi, SpeechProvider};
-use myuri_core::llm::{self, HttpRequest};
-use myuri_core::speech::{self, Audio, Voice};
+#[cfg(test)]
+use myuri_core::config::SpeechApi;
+use myuri_core::config::SpeechProvider;
+use myuri_core::llm;
+use myuri_core::plugins::{self, Adapter};
 pub use myuri_core::speech::TtsOptions;
+use myuri_core::speech::{self, Audio, Voice};
 
-use crate::{net::{self, Abort}, secrets};
+use crate::{
+    net::{self, Abort},
+    secrets,
+};
 
-/// How long a Soniox transcription may take before giving up.
+/// Maximum wait after accepting a transcription task.
 const PATIENCE: Duration = Duration::from_secs(90);
 
 /// Audio ready to write to disk. Raw PCM is wrapped as WAV by `tts`.
@@ -61,24 +65,22 @@ pub fn tts_options(provider: &SpeechProvider, overrides: &TtsOptions) -> TtsOpti
 fn with_key<T>(
     provider: &SpeechProvider,
     stored_override: Option<&str>,
+    session: Option<&str>,
     mut work: impl FnMut(&str) -> Result<T, (String, bool)>,
 ) -> Result<T, String> {
-    static TURNS: OnceLock<Mutex<BTreeMap<String, usize>>> = OnceLock::new();
-    let stored = stored_override.map(str::to_string).or_else(|| secrets::read_in(secrets::NS_SPEECH, &provider.id))
+    let stored = stored_override
+        .map(str::to_string)
+        .or_else(|| secrets::read_in(secrets::NS_SPEECH, &provider.id))
         .filter(|stored| !stored.trim().is_empty())
         .ok_or_else(|| format!("语音渠道 {} 还没有密钥", provider.id))?;
-    let turn = {
-        let mut turns = TURNS
-            .get_or_init(|| Mutex::new(BTreeMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let entry = turns.entry(provider.id.clone()).or_default();
-        let turn = *entry;
-        *entry = turn.wrapping_add(1);
-        turn
-    };
+    let turn = session.map_or(0, |id| {
+        crate::plugins::media_turn(secrets::NS_SPEECH, &provider.id, provider.key_strategy, id)
+    });
     let mut failure = "密钥都停用了".to_string();
     for key in provider.keys_to_try(&stored, turn) {
+        if session.is_some() {
+            ensure_live(provider, key)?;
+        }
         match work(key) {
             Ok(value) => return Ok(value),
             Err((reason, try_next)) => {
@@ -92,8 +94,17 @@ fn with_key<T>(
     Err(failure)
 }
 
-pub fn tts(provider: &SpeechProvider, model: &str, text: &str, options: &TtsOptions) -> Result<Clip, String> {
-    tts_internal(provider, model, text, options, None, None)
+fn ensure_live(provider: &SpeechProvider, key: &str) -> Result<(), String> {
+    let channels = myuri_core::config::load_speech_providers(&crate::config_dir())
+        .map_err(|e| e.to_string())?;
+    if !channels.iter().any(|p| p.enabled && p == provider) {
+        return Err("语音渠道配置已变化，已停止请求，请重新选择渠道".into());
+    }
+    let stored = secrets::read_in(secrets::NS_SPEECH, &provider.id).ok_or("语音凭据已不可用")?;
+    if !provider.keys_to_try(&stored, 0).contains(&key) {
+        return Err("语音凭据已更改或被停用".into());
+    }
+    Ok(())
 }
 
 pub fn tts_with_abort(
@@ -102,8 +113,17 @@ pub fn tts_with_abort(
     text: &str,
     options: &TtsOptions,
     abort: &Abort,
+    session: &str,
 ) -> Result<Clip, String> {
-    tts_internal(provider, model, text, options, None, Some(abort))
+    tts_internal(
+        provider,
+        model,
+        text,
+        options,
+        None,
+        Some(abort),
+        Some(session),
+    )
 }
 
 /// Use the draft channel and the currently typed key for preview playback.
@@ -114,7 +134,7 @@ pub fn tts_draft(
     options: &TtsOptions,
     stored_override: Option<&str>,
 ) -> Result<Clip, String> {
-    tts_internal(provider, model, text, options, stored_override, None)
+    tts_internal(provider, model, text, options, stored_override, None, None)
 }
 
 fn tts_internal(
@@ -124,136 +144,201 @@ fn tts_internal(
     options: &TtsOptions,
     stored_override: Option<&str>,
     abort: Option<&Abort>,
+    session: Option<&str>,
 ) -> Result<Clip, String> {
-    let mut options = tts_options(provider, options);
-    if provider.api == SpeechApi::Elevenlabs {
-        options.output_format = speech::validate_elevenlabs_format(&options.output_format)?;
-    }
-    with_key(provider, stored_override, |key| {
-        if abort.is_some_and(Abort::is_stopped) {
-            return Err(("请求已停止".into(), false));
-        }
-        let sent = speech::tts_with_options(provider.api, &provider.base_url, key, model, text, &options);
-        let request_headers = headers(provider, &sent);
-        let payload = sent.body.to_string();
+    let options = tts_options(provider, options);
+    let plugin = adapter(provider)?;
+    with_key(provider, stored_override, session, |key| {
+        let request = plugin
+            .tts_request(&provider.base_url, key, model, text, &options)
+            .map_err(fatal)?;
+        let headers = headers(provider, request.headers);
+        let body = request.body.to_string();
+        plugin.check_enabled().map_err(fatal)?;
         let reply = match abort {
-            Some(abort) => abort.post(&sent.url, &request_headers, payload.as_bytes()),
-            None => net::post(&sent.url, &request_headers, payload.as_bytes()),
+            Some(a) => a.post(&request.url, &headers, body.as_bytes()),
+            None => net::post(&request.url, &headers, body.as_bytes()),
         };
-        let body = match reply {
-            Ok(pair) => response(Ok(pair))?,
-            Err(reason) if abort.is_some_and(Abort::is_stopped) => return Err((reason, false)),
-            Err(reason) => return Err((reason, true)),
-        };
-        let audio = speech::tts_audio(provider.api, &body, &options.output_format).map_err(|err| (err, false))?;
+        let bytes = response(reply)?;
+        let audio = plugin
+            .decode_audio(&bytes, &options.output_format)
+            .map_err(fatal)?;
         let (bytes, ext) = match audio {
             Audio::Wav(bytes) => (normalize_wav(bytes), "wav"),
-            Audio::Pcm { rate, bytes } if bytes.len().is_multiple_of(2) => (speech::wav(rate, &bytes), "wav"),
-            Audio::Pcm { .. } => return Err(("PCM 音频不完整".into(), false)),
+            Audio::Pcm { rate, bytes } if bytes.len().is_multiple_of(2) => {
+                (speech::wav(rate, &bytes), "wav")
+            }
+            Audio::Pcm { .. } => return Err(fatal("PCM 音频不完整".into())),
             Audio::Mp3(bytes) => (bytes, "mp3"),
         };
         Ok(Clip { bytes, ext })
     })
 }
 
-/// Transcribe a WAV file's bytes.
-pub fn stt(provider: &SpeechProvider, model: &str, audio: &[u8]) -> Result<String, String> {
-    with_key(provider, None, |key| {
-        if provider.api == SpeechApi::Soniox {
-            soniox_stt(provider, key, model, audio)
-        } else {
-            let (sent, body, _) = speech::stt(provider.api, &provider.base_url, key, model, audio);
-            let reply = response(net::post(&sent.url, &headers(provider, &sent), &body))?;
-            speech::read_text(&String::from_utf8_lossy(&reply)).map_err(|reason| (reason, false))
+fn adapter(provider: &SpeechProvider) -> Result<Arc<Adapter>, String> {
+    let plugin = plugins::resolve(provider.plugin.as_deref().unwrap_or(provider.api.as_str()))?;
+    if plugin.speech.is_none() {
+        return Err(format!("{} 不支持语音", plugin.name));
+    }
+    Ok(plugin)
+}
+
+fn headers(provider: &SpeechProvider, mut result: Vec<(String, String)>) -> Vec<(String, String)> {
+    for (name, value) in &provider.headers {
+        if !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "authorization"
+                | "x-api-key"
+                | "x-goog-api-key"
+                | "xi-api-key"
+                | "cookie"
+                | "content-type"
+        ) {
+            result.push((name.clone(), value.clone()));
+        }
+    }
+    result
+}
+fn fatal(reason: String) -> (String, bool) {
+    (reason, false)
+}
+fn response(reply: Result<(u16, Vec<u8>), String>) -> Result<Vec<u8>, (String, bool)> {
+    let (status, body) = reply.map_err(fatal)?;
+    if (200..300).contains(&status) {
+        return Ok(body);
+    }
+    Err((
+        llm::describe_failure(status, &String::from_utf8_lossy(&body)),
+        matches!(status, 401 | 402 | 403 | 429),
+    ))
+}
+
+pub struct Transcript {
+    pub text: String,
+    pub warning: Option<String>,
+}
+
+/// Once an upload is accepted, never retry the submission with another credential.
+pub fn stt_with_abort(
+    provider: &SpeechProvider,
+    model: &str,
+    audio: &[u8],
+    abort: &Abort,
+    session: &str,
+) -> Result<Transcript, String> {
+    let plugin = adapter(provider)?;
+    let s = plugin.speech.as_ref().ok_or("此适配不支持转写")?;
+    let base = provider.base_url.trim_end_matches('/');
+    with_key(provider, None, Some(session), |key| {
+        let (upload, body) = plugin.stt_upload(base, key, model, audio).map_err(fatal)?;
+        plugin.check_enabled().map_err(fatal)?;
+        let first = response(abort.post(&upload.url, &headers(provider, upload.headers), &body))?;
+        let Some(job) = &s.job else {
+            let text = plugin
+                .transcript(&String::from_utf8_lossy(&first))
+                .map_err(fatal)?;
+            return Ok(Transcript {
+                text,
+                warning: None,
+            });
+        };
+        let uploaded: serde_json::Value = serde_json::from_slice(&first)
+            .map_err(|_| fatal("上传录音的响应无效，未能确认临时文件".into()))?;
+        let file = plugins::resource_id(&uploaded, &job.file_id).map_err(fatal)?;
+        let mut cleanup = vec![
+            plugins::endpoint(base, &format!("{}/{file}", s.upload.trim_end_matches('/')))
+                .map_err(fatal)?,
+        ];
+        let headers = headers(provider, plugin.auth.headers(key));
+        let result = (|| -> Result<String, String> {
+            let payload = plugin.start_transcription(
+                model,
+                uploaded[&job.file_id].as_str().ok_or("录音编号无效")?,
+            )?;
+            plugin.check_enabled()?;
+            ensure_live(provider, key)?;
+            let created = response(abort.post(
+                &plugins::endpoint(base, &job.start)?,
+                &headers,
+                payload.to_string().as_bytes(),
+            ))
+            .map_err(|(reason, _)| format!("{reason}。未重复提交转写任务"))?;
+            let reply: serde_json::Value =
+                serde_json::from_slice(&created).map_err(|_| "无法确认转写任务，未重新提交")?;
+            let id = plugins::resource_id(&reply, &job.id)?;
+            let query = plugins::endpoint(base, &job.poll.replace("{id}", &id))?;
+            cleanup.push(plugins::endpoint(
+                base,
+                &format!("{}/{id}", job.start.trim_end_matches('/')),
+            )?);
+            let watch = abort.limited(PATIENCE);
+            loop {
+                plugin.check_enabled()?;
+                ensure_live(provider, key)?;
+                let answer = watch.get(&query, &headers)?;
+                if job.complete(&String::from_utf8_lossy(&answer))? {
+                    plugin.check_enabled()?;
+                    ensure_live(provider, key)?;
+                    let url = plugins::endpoint(base, &job.fetch.replace("{id}", &id))?;
+                    return plugin
+                        .transcript(&String::from_utf8_lossy(&watch.get(&url, &headers)?));
+                }
+                let next = Instant::now() + Duration::from_millis(job.interval_ms);
+                while Instant::now() < next {
+                    if abort.is_stopped() {
+                        return Err("已停止转写".into());
+                    }
+                    if watch.is_stopped() {
+                        return Err("转写超时".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+            }
+        })();
+        let mut failed = false;
+        for url in cleanup.iter().rev() {
+            let deadline = Abort::new().limited(Duration::from_millis(2500));
+            if plugin.check_enabled().is_err()
+                || ensure_live(provider, key).is_err()
+                || deadline.delete(url, &headers).is_err()
+            {
+                failed = true;
+            }
+        }
+        let warning =
+            failed.then(|| "远端录音或转写任务未确认删除，请检查服务商控制台".to_string());
+        match result {
+            Ok(text) => Ok(Transcript { text, warning }),
+            Err(reason) => Err(fatal(if let Some(note) = warning {
+                format!("{reason}。{note}")
+            } else {
+                reason
+            })),
         }
     })
 }
 
-fn headers(provider: &SpeechProvider, request: &HttpRequest) -> Vec<(String, String)> {
-    let mut headers = request.headers.clone();
-    headers.extend(provider.headers.iter().map(|(n, v)| (n.clone(), v.clone())));
-    headers
-}
-
-fn response(reply: Result<(u16, Vec<u8>), String>) -> Result<Vec<u8>, (String, bool)> {
-    let (status, reply) = reply.map_err(|reason| (reason, true))?;
-    match status {
-        200..=299 => Ok(reply),
-        _ => Err((
-            llm::describe_failure(status, &String::from_utf8_lossy(&reply)),
-            llm::another_key_may_work(status),
-        )),
-    }
-}
-
-/// Soniox transcribes asynchronously: upload, start, poll, fetch, clean up.
-fn soniox_stt(
-    provider: &SpeechProvider,
-    key: &str,
-    model: &str,
-    audio: &[u8],
-) -> Result<String, (String, bool)> {
-    let base = provider.base_url.trim_end_matches('/');
-    let fatal = |reason: String| (reason, false);
-    let post = |request: &HttpRequest, body: &[u8]| {
-        response(net::post(&request.url, &headers(provider, request), body))
-    };
-    let get = |request: &HttpRequest| {
-        response(net::get_status(&request.url, &headers(provider, request)))
-    };
-    let delete = |kind, id: &str| {
-        let request = speech::soniox_delete(base, key, kind, id);
-        let _ = net::delete(&request.url, &headers(provider, &request));
-    };
-
-    // 1. Upload the recording.
-    let (request, body, _) = speech::stt(SpeechApi::Soniox, base, key, model, audio);
-    let uploaded = post(&request, &body)?;
-    let file_id = speech::read_file_id(&String::from_utf8_lossy(&uploaded))
-        .ok_or_else(|| fatal("上传录音没有拿到文件号".into()))?;
-    let mut transcription_id = None;
-    let result = (|| {
-        // 2. Start the transcription.
-        let request = speech::soniox_transcribe(base, key, model, &file_id);
-        let submitted = post(&request, request.body.to_string().as_bytes())?;
-        let id = speech::read_file_id(&String::from_utf8_lossy(&submitted))
-            .ok_or_else(|| fatal("转写任务没有拿到编号".into()))?;
-        let id = transcription_id.insert(id).as_str();
-
-        // 3. Poll, then fetch the transcript.
-        let started = Instant::now();
-        while started.elapsed() < PATIENCE {
-            let reply = get(&speech::soniox_poll(base, key, id))?;
-            if speech::read_status(&String::from_utf8_lossy(&reply)).map_err(fatal)? {
-                let transcript = get(&speech::soniox_transcript(base, key, id))?;
-                return speech::read_text(&String::from_utf8_lossy(&transcript)).map_err(fatal);
-            }
-            std::thread::sleep(Duration::from_millis(800));
-        }
-        Err(fatal("转写等太久没出结果".into()))
-    })();
-    if let Some(id) = transcription_id {
-        delete("transcriptions", &id);
-    }
-    delete("files", &file_id);
-    result
-}
-
-/// The voices a provider offers; only ElevenLabs lists them.
 pub fn voices(provider: &SpeechProvider) -> Result<Vec<Voice>, String> {
     voices_draft(provider, None)
 }
-
-pub fn voices_draft(provider: &SpeechProvider, stored_override: Option<&str>) -> Result<Vec<Voice>, String> {
-    if provider.api != SpeechApi::Elevenlabs {
+pub fn voices_draft(
+    provider: &SpeechProvider,
+    stored_override: Option<&str>,
+) -> Result<Vec<Voice>, String> {
+    let plugin = adapter(provider)?;
+    let Some(dir) = plugin.speech.as_ref().and_then(|s| s.voices.as_ref()) else {
         return Ok(Vec::new());
-    }
-    with_key(provider, stored_override, |key| {
-        let Some(request) = speech::voices(provider.api, &provider.base_url, key) else {
-            return Ok(Vec::new());
-        };
-        let body = response(net::get_status(&request.url, &headers(provider, &request)))?;
-        Ok(speech::read_voices(&String::from_utf8_lossy(&body)))
+    };
+    with_key(provider, stored_override, None, |key| {
+        let request = plugin
+            .directory_request(dir, &provider.base_url, key)
+            .map_err(fatal)?;
+        plugin.check_enabled().map_err(fatal)?;
+        let body = response(net::get_status(
+            &request.url,
+            &headers(provider, request.headers),
+        ))?;
+        dir.voices(&String::from_utf8_lossy(&body)).map_err(fatal)
     })
 }
 
@@ -261,23 +346,40 @@ pub fn models(
     provider: &SpeechProvider,
     stored_override: Option<&str>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
-    if speech::models_request(provider.api, &provider.base_url, "").is_none() {
-        return Err("这个语音接口没有模型列表".into());
-    }
-    with_key(provider, stored_override, |key| {
-        let request = speech::models_request(provider.api, &provider.base_url, key).unwrap();
-        let reply = response(net::get_status(&request.url, &headers(provider, &request)))?;
-        speech::parse_models(provider.api, &String::from_utf8_lossy(&reply)).map_err(|reason| (reason, false))
+    let plugin = adapter(provider)?;
+    let dir = plugin
+        .speech
+        .as_ref()
+        .and_then(|s| s.models.as_ref())
+        .ok_or("此语音适配没有模型列表")?;
+    with_key(provider, stored_override, None, |key| {
+        let request = plugin
+            .directory_request(dir, &provider.base_url, key)
+            .map_err(fatal)?;
+        plugin.check_enabled().map_err(fatal)?;
+        let body = response(net::get_status(
+            &request.url,
+            &headers(provider, request.headers),
+        ))?;
+        dir.speech_models(&String::from_utf8_lossy(&body))
+            .map_err(fatal)
     })
 }
 
 pub fn folder() -> PathBuf {
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Music").join("Myuri")
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Music")
+        .join("Myuri")
 }
 
 pub fn save(folder: &Path, bytes: &[u8], ext: &str) -> Result<PathBuf, String> {
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    let mut stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let mut stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
     loop {
         let path = folder.join(format!("{stamp}.{ext}"));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -337,21 +439,26 @@ pub fn wav_duration(bytes: &[u8]) -> Result<Duration, String> {
     let mut chunks = if streaming {
         &bytes[12..]
     } else {
-        bytes[8..].get(4..raw_riff as usize).ok_or("WAV 音频不完整")?
+        bytes[8..]
+            .get(4..raw_riff as usize)
+            .ok_or("WAV 音频不完整")?
     };
     let mut rate = 0;
     let mut length = None;
     while !chunks.is_empty() {
         let header = chunks.get(..8).ok_or("WAV 音频不完整")?;
         let raw_size = u32::from_le_bytes(header[4..8].try_into().unwrap());
-        let (size, data) = if streaming && &header[..4] == b"data" && matches!(raw_size, 0 | u32::MAX) {
-            (chunks.len() - 8, &chunks[8..])
-        } else {
-            let size = raw_size as usize;
-            (size, chunks[8..].get(..size).ok_or("WAV 音频不完整")?)
-        };
+        let (size, data) =
+            if streaming && &header[..4] == b"data" && matches!(raw_size, 0 | u32::MAX) {
+                (chunks.len() - 8, &chunks[8..])
+            } else {
+                let size = raw_size as usize;
+                (size, chunks[8..].get(..size).ok_or("WAV 音频不完整")?)
+            };
         match &header[..4] {
-            b"fmt " if data.len() >= 16 => rate = u32::from_le_bytes(data[8..12].try_into().unwrap()),
+            b"fmt " if data.len() >= 16 => {
+                rate = u32::from_le_bytes(data[8..12].try_into().unwrap())
+            }
             b"data" => length = Some(data.len()),
             _ => {}
         }
@@ -360,7 +467,9 @@ pub fn wav_duration(bytes: &[u8]) -> Result<Duration, String> {
         }
         chunks = chunks[8 + size..].get(size % 2..).ok_or("WAV 音频不完整")?;
     }
-    let length = length.filter(|_| rate > 0).ok_or("WAV 音频缺少格式或数据")?;
+    let length = length
+        .filter(|_| rate > 0)
+        .ok_or("WAV 音频缺少格式或数据")?;
     Ok(Duration::from_secs_f64(length as f64 / f64::from(rate)))
 }
 
@@ -369,13 +478,24 @@ struct Mp3Device(u32);
 
 impl Mp3Device {
     fn open(path: &Path) -> Result<Self, String> {
-        let path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let path: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         let mut open = MCI_OPEN_PARMSW {
             lpstrDeviceType: w!("mpegvideo"),
             lpstrElementName: PCWSTR(path.as_ptr()),
             ..Default::default()
         };
-        let status = unsafe { mciSendCommandW(0, MCI_OPEN, (MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_WAIT) as usize, (&mut open as *mut MCI_OPEN_PARMSW) as usize) };
+        let status = unsafe {
+            mciSendCommandW(
+                0,
+                MCI_OPEN,
+                (MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_WAIT) as usize,
+                (&mut open as *mut MCI_OPEN_PARMSW) as usize,
+            )
+        };
         if status != 0 {
             return Err(format!("打不开 MP3 音频（{status}）"));
         }
@@ -384,19 +504,54 @@ impl Mp3Device {
 
     fn play(&self) -> Result<(), String> {
         let mut parameters = MCI_PLAY_PARMS::default();
-        let status = unsafe { mciSendCommandW(self.0, MCI_PLAY, 0, (&mut parameters as *mut MCI_PLAY_PARMS) as usize) };
-        if status == 0 { Ok(()) } else { Err(format!("播放 MP3 失败（{status}）")) }
+        let status = unsafe {
+            mciSendCommandW(
+                self.0,
+                MCI_PLAY,
+                0,
+                (&mut parameters as *mut MCI_PLAY_PARMS) as usize,
+            )
+        };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(format!("播放 MP3 失败（{status}）"))
+        }
     }
 
     fn duration(&self) -> Result<Duration, String> {
-        let mut format = MCI_SET_PARMS { dwTimeFormat: MCI_FORMAT_MILLISECONDS, ..Default::default() };
-        let status = unsafe { mciSendCommandW(self.0, MCI_SET, (MCI_SET_TIME_FORMAT | MCI_WAIT) as usize, (&mut format as *mut MCI_SET_PARMS) as usize) };
+        let mut format = MCI_SET_PARMS {
+            dwTimeFormat: MCI_FORMAT_MILLISECONDS,
+            ..Default::default()
+        };
+        let status = unsafe {
+            mciSendCommandW(
+                self.0,
+                MCI_SET,
+                (MCI_SET_TIME_FORMAT | MCI_WAIT) as usize,
+                (&mut format as *mut MCI_SET_PARMS) as usize,
+            )
+        };
         if status != 0 {
             return Err(format!("读取 MP3 时长失败（{status}）"));
         }
-        let mut length = MCI_STATUS_PARMS { dwItem: MCI_STATUS_LENGTH as u32, ..Default::default() };
-        let status = unsafe { mciSendCommandW(self.0, MCI_STATUS, (MCI_STATUS_ITEM | MCI_WAIT) as usize, (&mut length as *mut MCI_STATUS_PARMS) as usize) };
-        if status == 0 { Ok(Duration::from_millis(length.dwReturn as u64)) } else { Err(format!("读取 MP3 时长失败（{status}）")) }
+        let mut length = MCI_STATUS_PARMS {
+            dwItem: MCI_STATUS_LENGTH as u32,
+            ..Default::default()
+        };
+        let status = unsafe {
+            mciSendCommandW(
+                self.0,
+                MCI_STATUS,
+                (MCI_STATUS_ITEM | MCI_WAIT) as usize,
+                (&mut length as *mut MCI_STATUS_PARMS) as usize,
+            )
+        };
+        if status == 0 {
+            Ok(Duration::from_millis(length.dwReturn as u64))
+        } else {
+            Err(format!("读取 MP3 时长失败（{status}）"))
+        }
     }
 }
 
@@ -430,10 +585,28 @@ impl Playing {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PlaybackId(u64);
+
+impl PlaybackId {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+
+    pub fn stop(self) {
+        let _ = send_playback(PlaybackCommand::Stop(self));
+    }
+}
+
 enum PlaybackCommand {
-    PlayWav(Vec<u8>, SyncSender<Result<(), String>>),
-    PlaySaved(PathBuf, async_channel::Sender<Result<(), String>>),
-    Stop,
+    PlayWav(PlaybackId, Vec<u8>, SyncSender<Result<(), String>>),
+    PlaySaved(
+        PlaybackId,
+        PathBuf,
+        async_channel::Sender<Result<(), String>>,
+    ),
+    Stop(PlaybackId),
 }
 
 impl Playing {
@@ -450,7 +623,11 @@ impl Playing {
             )
             .as_bool()
         };
-        if started { Ok(()) } else { Err("播放 WAV 失败".into()) }
+        if started {
+            Ok(())
+        } else {
+            Err("播放 WAV 失败".into())
+        }
     }
 
     fn play_saved(&mut self, path: &Path) -> Result<(), String> {
@@ -484,16 +661,23 @@ fn playback_worker() -> &'static Mutex<Sender<PlaybackCommand>> {
                     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                 }
                 let mut slot = Playing::default();
+                let mut owner = None;
                 for command in rx {
                     match command {
-                        PlaybackCommand::PlayWav(bytes, reply) => {
-                            let _ = reply.send(slot.play_wav(bytes));
+                        PlaybackCommand::PlayWav(id, bytes, reply) => {
+                            let result = slot.play_wav(bytes);
+                            owner = result.is_ok().then_some(id);
+                            let _ = reply.send(result);
                         }
-                        PlaybackCommand::PlaySaved(path, reply) => {
-                            let _ = reply.send_blocking(slot.play_saved(&path));
+                        PlaybackCommand::PlaySaved(id, path, reply) => {
+                            let result = slot.play_saved(&path);
+                            owner = result.is_ok().then_some(id);
+                            let _ = reply.send_blocking(result);
                         }
-                        PlaybackCommand::Stop => {
-                            let _ = slot.stop();
+                        PlaybackCommand::Stop(id) => {
+                            if owner == Some(id) && slot.stop().is_ok() {
+                                owner = None;
+                            }
                         }
                     }
                 }
@@ -510,28 +694,28 @@ fn send_playback(command: PlaybackCommand) -> Result<(), String> {
         .map_err(|_| "音频播放线程已停止".to_string())
 }
 
-/// Play WAV bytes from memory. Another play or `silence` cuts it short.
+/// Preview a WAV clip. A new playback takes ownership of the audio slot.
 pub fn play(bytes: Vec<u8>) -> Result<(), String> {
+    play_owned(PlaybackId(0), bytes)
+}
+
+pub fn play_owned(id: PlaybackId, bytes: Vec<u8>) -> Result<(), String> {
     let (tx, rx) = mpsc::sync_channel(1);
-    send_playback(PlaybackCommand::PlayWav(bytes, tx))?;
+    send_playback(PlaybackCommand::PlayWav(id, bytes, tx))?;
     rx.recv().map_err(|_| "音频播放线程已停止".to_string())?
 }
 
 /// Queue playback of a saved WAV or MP3 on the dedicated audio thread without
-/// blocking the caller, preserving strict FIFO order with `silence()`.
-pub fn play_saved_async(path: PathBuf) -> async_channel::Receiver<Result<(), String>> {
+/// blocking the caller, preserving FIFO order with the owning playback stop.
+pub fn play_saved_owned(
+    id: PlaybackId,
+    path: PathBuf,
+) -> async_channel::Receiver<Result<(), String>> {
     let (tx, rx) = async_channel::bounded(1);
-    if let Err(reason) = send_playback(PlaybackCommand::PlaySaved(path, tx.clone())) {
+    if let Err(reason) = send_playback(PlaybackCommand::PlaySaved(id, path, tx.clone())) {
         let _ = tx.send_blocking(Err(reason));
     }
     rx
-}
-
-#[allow(dead_code)]
-pub fn play_saved(path: &Path) -> Result<(), String> {
-    play_saved_async(path.to_path_buf())
-        .recv_blocking()
-        .map_err(|_| "音频播放线程已停止".to_string())?
 }
 
 pub fn duration_saved(path: &Path) -> Result<Duration, String> {
@@ -540,11 +724,6 @@ pub fn duration_saved(path: &Path) -> Result<Duration, String> {
     } else {
         wav_duration(&fs::read(path).map_err(|error| error.to_string())?)
     }
-}
-
-/// Stop whatever is playing without blocking the caller.
-pub fn silence() {
-    let _ = send_playback(PlaybackCommand::Stop);
 }
 
 /// 16 kHz mono s16le — what speech models ask for.
@@ -619,8 +798,10 @@ pub fn record() -> Result<Recorder, String> {
         let halt = Arc::new(AtomicBool::new(false));
         let worker = {
             let device = device.0 as usize;
-            let header_ptrs: Vec<usize> =
-                headers.iter().map(|header| &**header as *const WAVEHDR as usize).collect();
+            let header_ptrs: Vec<usize> = headers
+                .iter()
+                .map(|header| &**header as *const WAVEHDR as usize)
+                .collect();
             let recorded = recorded.clone();
             let halt = halt.clone();
             std::thread::spawn(move || {
@@ -649,7 +830,11 @@ pub fn record() -> Result<Recorder, String> {
                         );
                         header.dwBytesRecorded = 0;
                         header.dwFlags = 0;
-                        waveInPrepareHeader(HWAVEIN(device as _), header, size_of::<WAVEHDR>() as u32);
+                        waveInPrepareHeader(
+                            HWAVEIN(device as _),
+                            header,
+                            size_of::<WAVEHDR>() as u32,
+                        );
                         waveInAddBuffer(HWAVEIN(device as _), header, size_of::<WAVEHDR>() as u32);
                         next = (next + 1) % header_ptrs.len();
                     }
@@ -677,7 +862,10 @@ impl Recorder {
     pub fn stop(mut self) -> Vec<u8> {
         self.finish();
         let pcm = std::mem::take(
-            &mut *self.recorded.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+            &mut *self
+                .recorded
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
         speech::wav(RATE, &pcm)
     }
@@ -769,7 +957,10 @@ mod tests {
 
     #[test]
     fn voices_unsupported_needs_no_credentials() {
-        let provider = SpeechProvider { api: SpeechApi::Soniox, ..Default::default() };
+        let provider = SpeechProvider {
+            api: SpeechApi::Soniox,
+            ..Default::default()
+        };
         assert_eq!(voices_draft(&provider, Some("")), Ok(Vec::new()));
     }
 

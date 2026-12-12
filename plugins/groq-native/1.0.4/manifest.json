@@ -1,0 +1,260 @@
+{
+  "schema": 1,
+  "id": "groq-native",
+  "version": "1.0.4",
+  "name": "Groq Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "openai/gpt-oss-120b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {
+          "include_reasoning": true
+        },
+        "none": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "include_reasoning": true,
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "openai/gpt-oss-20b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {
+          "include_reasoning": true
+        },
+        "none": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "include_reasoning": true,
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "openai/gpt-oss-safeguard-20b": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {
+          "include_reasoning": true
+        },
+        "none": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "include_reasoning": true,
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "include_reasoning": true,
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "include_reasoning": true,
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "qwen/qwen3.8-27b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_format": "parsed"
+        },
+        "none": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "high"
+        },
+        "max": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "high"
+        }
+      },
+      "temperature": true
+    },
+    "qwen/qwen3-32b": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_format": "parsed"
+        },
+        "none": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        },
+        "low": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        },
+        "medium": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        },
+        "high": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        },
+        "xhigh": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        },
+        "max": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "default"
+        }
+      },
+      "temperature": true
+    },
+    "meta-models/muse-spark-open": {
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {
+          "reasoning_format": "parsed"
+        },
+        "none": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_format": "parsed",
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "openai/gpt-oss-120b"
+  }
+}

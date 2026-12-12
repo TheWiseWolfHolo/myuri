@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "id": "moonshot-native",
+  "version": "1.0.3",
+  "name": "Moonshot Kimi Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "kimi-k3.1-pro": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    },
+    "kimi-k3": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "low"
+        },
+        "minimal": {
+          "reasoning_effort": "low"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "max"
+        },
+        "max": {
+          "reasoning_effort": "max"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    },
+    "kimi-k2.7-code": {
+      "efforts": [],
+      "by_effort": {
+        "default": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "none": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "minimal": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "low": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "medium": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "high": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "xhigh": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "max": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    },
+    "kimi-k2.7-code-highspeed": {
+      "efforts": [],
+      "by_effort": {
+        "default": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "none": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "minimal": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "low": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "medium": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "high": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "xhigh": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "max": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    },
+    "kimi-k2.6": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "none": {
+          "thinking.type": "disabled"
+        },
+        "minimal": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "low": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "medium": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "high": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "xhigh": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        },
+        "max": {
+          "thinking.type": "enabled",
+          "thinking.keep": "all"
+        }
+      },
+      "temperature": true,
+      "temperature_range": [
+        1,
+        1
+      ]
+    }
+  },
+  "examples": {
+    "chat": "kimi-k3.1-pro"
+  }
+}

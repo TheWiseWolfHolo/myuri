@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "id": "evolink",
+  "version": "1.0.0",
+  "discovery": {
+    "path": "/models",
+    "authoritative": false
+  },
+  "name": "EvoLink",
+  "examples": {
+    "image": "nano-banana"
+  },
+  "auth": "bearer",
+  "image": {
+    "path": "/images/generations",
+    "body": {
+      "model": "$model",
+      "prompt": "$prompt",
+      "size": "$size",
+      "quality": "$quality",
+      "output_format": "$format",
+      "image_urls": "$urls",
+      "n": 1
+    },
+    "result": "results",
+    "url_field": "url",
+    "data_field": "b64_json",
+    "poll": {
+      "status": "status",
+      "id": "id",
+      "success": [
+        "completed"
+      ],
+      "failure": [
+        "failed",
+        "cancelled",
+        "canceled",
+        "expired",
+        "error"
+      ],
+      "interval_ms": 2000,
+      "poll": "/tasks/{id}"
+    },
+    "spec": {
+      "sizes": [
+        [
+          "auto",
+          "自动"
+        ],
+        [
+          "1:1",
+          "1:1"
+        ],
+        [
+          "16:9",
+          "16:9"
+        ],
+        [
+          "9:16",
+          "9:16"
+        ],
+        [
+          "4:3",
+          "4:3"
+        ],
+        [
+          "3:4",
+          "3:4"
+        ],
+        [
+          "3:2",
+          "3:2"
+        ],
+        [
+          "2:3",
+          "2:3"
+        ]
+      ],
+      "default_size": "auto",
+      "resolutions": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "default_resolution": "1K",
+      "supports_edit": true,
+      "qualities": [
+        [
+          "low",
+          "低"
+        ],
+        [
+          "medium",
+          "中"
+        ],
+        [
+          "high",
+          "高"
+        ]
+      ],
+      "default_quality": "medium",
+      "formats": [
+        "png",
+        "webp",
+        "jpeg"
+      ],
+      "default_format": "png"
+    },
+    "variants": [
+      {
+        "contains": [
+          "gemini",
+          "nano-banana"
+        ],
+        "fields": {
+          "quality": "$resolution_or_quality"
+        }
+      }
+    ]
+  }
+}

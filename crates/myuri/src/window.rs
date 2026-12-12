@@ -10,9 +10,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     Animation, AnimationExt, AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Context, Div,
     ElementId, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton, ObjectFit,
-    ParentElement, Render, Rgba, ScrollEvent, ScrollHandle, Stateful, StatefulInteractiveElement,
+    ParentElement, Render, Rgba, FollowMode, ListAlignment, ListState, Stateful, StatefulInteractiveElement,
     Styled, StyledImage, Subscription, TitlebarOptions, WeakEntity, Window, WindowBounds,
-    WindowControlArea, WindowOptions, div, img, px, relative, rgb, size, svg,
+    WindowControlArea, WindowOptions, div, img, px, relative, size, svg,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -23,11 +23,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use myuri_core::catalog::{self, Catalog};
 use myuri_core::config::{
-    self, Assistant, ImageProvider, ModelRef, Provider, Purpose, Reasoning, SpeechApi,
+    self, Assistant, ImageProvider, ModelRef, Provider, Purpose, Reasoning,
     SpeechProvider, SpeechSettings, ThemeChoice,
 };
 use myuri_core::edit::{self, Field};
-use myuri_core::image::{self, ImageRequest, ImageSpec, ReferenceImage};
+use myuri_core::image::{ImageRequest, ImageSpec, ReferenceImage};
+use myuri_core::plugins::{VoiceFeatures, voice_features};
 use myuri_core::speech::Voice;
 
 use crate::images::{self, ImageOptions};
@@ -49,23 +50,30 @@ use crate::picker::{DefaultScope, ModelPicker, PickerDefaults, PickerEvent};
 use crate::theme::{self, Palette};
 use crate::{panel, win};
 
-// Keep snapshots in the order the UI produced them, including tool rounds
-// that finish while a previous snapshot is still being written.
-static HISTORY_WRITER: std::sync::LazyLock<std::sync::mpsc::Sender<(PathBuf, Conversation)>> =
-    std::sync::LazyLock::new(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, Conversation)>();
-        std::thread::spawn(move || {
-            for (dir, conversation) in rx {
-                if let Err(error) = history::save(&dir, &conversation) {
-                    info!("history: cannot save: {error}");
-                }
-            }
-        });
-        tx
-    });
+mod archive;
+mod revision;
+mod context;
+mod delivery;
+mod formula;
+mod media;
+mod task;
+mod terms;
+pub(crate) use terms::forget_temporary_terms;
+mod result;
+pub(crate) use delivery::answer_view;
+use archive::Archive;
+pub(crate) use archive::{delete_history, flush_history};
+use myuri_core::history::{Receipt, Status, Usage};
+use task::{Draft, Plan, Run};
+use result::Proposal;
 
 /// What the window needs to know to start.
 pub struct Opening {
+    pub source: String,
+    pub quick: bool,
+    pub issue: Option<String>,
+    pub document: Option<crate::document::Selection>,
+    pub edit_target: Option<crate::bridge::EditTarget>,
     pub assistant: Assistant,
     pub system: String,
     pub route: Result<Route, String>,
@@ -126,16 +134,16 @@ enum Mode {
 }
 
 impl ImageOptions {
-    fn get(&self, parameter: ImageParameter) -> Option<&'static str> {
+    fn get(&self, parameter: ImageParameter) -> Option<&str> {
         match parameter {
-            ImageParameter::Size => self.size,
-            ImageParameter::Resolution => self.resolution,
-            ImageParameter::Quality => self.quality,
-            ImageParameter::Format => self.format,
+            ImageParameter::Size => self.size.as_deref(),
+            ImageParameter::Resolution => self.resolution.as_deref(),
+            ImageParameter::Quality => self.quality.as_deref(),
+            ImageParameter::Format => self.format.as_deref(),
         }
     }
 
-    fn set(&mut self, parameter: ImageParameter, value: &'static str) {
+    fn set(&mut self, parameter: ImageParameter, value: String) {
         let slot = match parameter {
             ImageParameter::Size => &mut self.size,
             ImageParameter::Resolution => &mut self.resolution,
@@ -156,16 +164,12 @@ impl ImageParameter {
         }
     }
 
-    fn choices(self, spec: ImageSpec) -> Vec<(&'static str, &'static str)> {
+    fn choices(self, spec: &ImageSpec) -> Vec<(String, String)> {
         match self {
-            Self::Size => spec.sizes.to_vec(),
-            Self::Quality => spec.qualities.to_vec(),
-            Self::Resolution => spec
-                .resolutions
-                .iter()
-                .map(|&value| (value, value))
-                .collect(),
-            Self::Format => spec.formats.iter().map(|&value| (value, value)).collect(),
+            Self::Size => spec.sizes.clone(),
+            Self::Quality => spec.qualities.clone(),
+            Self::Resolution => spec.resolutions.iter().map(|v| (v.clone(), v.clone())).collect(),
+            Self::Format => spec.formats.iter().map(|v| (v.clone(), v.clone())).collect(),
         }
     }
 }
@@ -173,8 +177,10 @@ impl ImageParameter {
 struct Attachment {
     image: ReferenceImage,
     media: Option<MediaImage>,
+    from_original: bool,
 }
 
+#[derive(Clone)]
 struct AudioCard {
     path: PathBuf,
     duration: Duration,
@@ -189,10 +195,12 @@ enum Playing {
 
 enum Reading {
     Saved(PathBuf),
+    Unsaved(speech::Clip, String),
     Wav(Vec<u8>, Duration),
 }
 
 /// A generated picture saved to disk, with its preview.
+#[derive(Clone)]
 struct Shot {
     path: PathBuf,
     media: Option<MediaImage>,
@@ -213,35 +221,73 @@ enum CallStatus {
     /// The user has to allow it first.
     Waiting,
     Running,
+    Review,
     Done,
     Failed,
+    Unknown,
     Denied,
 }
 
+#[derive(Clone)]
 struct CallState {
     call: ToolCall,
     status: CallStatus,
     /// What goes back to the model.
     result: String,
+    /// Large responses stay local until the user chooses how much to return.
+    review: Option<String>,
+    abort: Option<Abort>,
     /// The arguments and the result are shown.
     open: bool,
 }
 
 impl CallState {
+    fn validate_group(calls: &mut [Self], kit: &Kit) -> Result<(), String> {
+        let mut ids = std::collections::HashSet::new();
+        for state in calls {
+            if state.call.id.is_empty() || !ids.insert(state.call.id.clone()) {
+                return Err("工具请求编号为空或重复，本批未执行".into());
+            }
+            kit.validate_call(&state.call.name, &state.call.arguments)?;
+            state.call.arguments = canonical_arguments(&state.call.arguments)?;
+        }
+        Ok(())
+    }
+
     fn settled(&self) -> bool {
         matches!(
             self.status,
-            CallStatus::Done | CallStatus::Failed | CallStatus::Denied
+            CallStatus::Done | CallStatus::Failed | CallStatus::Denied | CallStatus::Unknown
         )
     }
+}
+
+fn canonical_arguments(raw: &str) -> Result<String, String> {
+    let mut value: serde_json::Value = serde_json::from_str(raw).map_err(|_| "工具参数无效")?;
+    if !value.is_object() { return Err("工具参数必须是对象".into()); }
+    value.sort_all_objects();
+    Ok(value.to_string())
 }
 
 /// How many times in a row the model may come back for more tools.
 const MAX_ROUNDS: usize = 16;
 /// Longer tool results are cut before they go to the model.
 const MAX_RESULT: usize = 60_000;
+const RESULT_PREVIEW: usize = 1500;
 
+/// Capture helpers belong to the source message, including while that
+/// message is parked in a draft. Deleting it also removes the shortcuts.
+#[derive(Clone)]
+struct Original {
+    image: Option<Arc<ReferenceImage>>,
+    document: Option<crate::document::Selection>,
+}
+
+#[derive(Clone)]
 struct Message {
+    original: Option<Original>,
+    receipt: Receipt,
+    plan: Option<Arc<Plan>>,
     role: Role,
     text: String,
     pictures: Vec<Picture>,
@@ -277,6 +323,41 @@ impl Message {
 }
 
 pub struct ChatView {
+    quick: bool,
+    quick_result: Option<crate::events::QuickResult>,
+    // Expanding a short result is a view change, even during generation.
+    history_after: u64,
+    hidden: bool,
+    anchor: Pos,
+    topmost: bool,
+    source: String,
+    edit_target: Option<crate::bridge::EditTarget>,
+    proposal: Option<Proposal>,
+    applying: bool,
+    run: Option<Run>,
+    operation: u64,
+    scope: u64,
+    waiting_material: bool,
+    quoting: bool,
+    alternate: Option<Vec<Message>>,
+    drafts: [Draft; 3],
+    playback: Option<speech::PlaybackId>,
+    reading: Option<Abort>,
+    transcription: Option<Abort>,
+    dictation_id: u64,
+    draft_revision: u64,
+    delayed_dictation: Option<String>,
+    retry_speech: Option<(usize, bool)>,
+    retry_playback: Option<usize>,
+    unsaved_images: Option<media::PendingImages>,
+    unsaved_audio: Option<speech::Clip>,
+    saving_local: bool,
+    close_requested: bool,
+    next_material: bool,
+    show_context: bool,
+    term_editor: Option<terms::TermEditor>,
+    preview_receipt: Option<usize>,
+    retry_confirmation: Option<(usize, u64)>,
     handle: AnyWindowHandle,
     hwnd: isize,
     assistant: Assistant,
@@ -302,16 +383,13 @@ pub struct ChatView {
     input: Entity<TextareaState>,
     editing: Option<usize>,
     edit_input: Entity<TextareaState>,
-    scroll: ScrollHandle,
-    /// Keep the newest text in view while it streams.
-    follow: bool,
+    scroll: ListState,
     /// The request in flight.
     abort: Option<Abort>,
     /// Counts requests, so events from a stopped one are recognized.
     generation: u64,
     image_options: ImageOptions,
     attachments: Vec<Attachment>,
-    captured_reference: Option<ReferenceImage>,
     pending_reference: Option<ReferenceImage>,
     last_image_model: Option<ModelRef>,
     default_chat: Option<ModelRef>,
@@ -343,11 +421,9 @@ pub struct ChatView {
     recorder: Option<speech::Recorder>,
     /// A recording in flight being transcribed.
     transcribing: bool,
-    /// Transcribed text waiting for the next frame to type into the box.
-    dictated: Option<String>,
     _subscriptions: Vec<Subscription>,
     /// Under which id and creation time the conversation is saved.
-    conversation: String,
+    archive: Archive,
     created: u64,
     /// The assistant's tools and skills, gathered at the first request.
     kit: Option<Arc<Kit>>,
@@ -372,8 +448,9 @@ pub fn open(opening: Opening, cx: &mut App) -> Option<(AnyWindowHandle, WeakEnti
             appears_transparent: true,
             traffic_light_position: None,
         }),
-        window_min_size: Some(size(px(340.0), px(300.0))),
+        window_min_size: Some(size(px(320.0), px(180.0))),
         // Shown once it is in place, so it never jumps across the screen.
+        focus: !opening.quick,
         show: false,
         ..Default::default()
     };
@@ -455,6 +532,9 @@ impl ChatView {
                     return;
                 }
                 let Some(view) = view.upgrade() else { return };
+                // Compact results have no composer. Do not attach or change
+                // models behind the scenes while the answer has focus.
+                if view.read(cx).quick { return; }
                 let keystroke = &event.keystroke;
                 let ctrl = keystroke.modifiers.control
                     && keystroke.modifiers.number_of_modifiers() == 1;
@@ -579,14 +659,15 @@ impl ChatView {
                         this.finish_recording(window, cx)
                     }
                     InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => { this.draft_revision += 1; this.close_requested = false; cx.notify() },
                     _ => {}
                 },
             ),
-            cx.observe_window_activation(window, |this, window, _| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.activated = true;
-                } else if this.activated && this.assistant.window.close_on_blur && !this.keep_open {
+                } else if this.activated && !this.quick && this.assistant.window.close_on_blur && !this.keep_open
+                    && !this.busy() && !this.has_draft(cx) && !this.applying && !this.close_requested {
                     window.remove_window();
                 }
             }),
@@ -604,8 +685,9 @@ impl ChatView {
                 }
                 if this.lightbox.is_some() {
                     this.close_lightbox(window, cx);
-                } else if this.recorder.is_some() {
-                    this.cancel_recording(cx);
+                } else if this.recorder.is_some() || this.transcribing {
+                    this.cancel_dictation();
+                    cx.notify();
                 } else if this.editing.is_some() {
                     this.cancel_edit(window, cx);
                 } else if this.sheet != Sheet::None {
@@ -613,7 +695,7 @@ impl ChatView {
                 } else if this.busy() {
                     this.stop(cx);
                 } else {
-                    window.remove_window();
+                    this.ask_close(window, cx);
                 }
             }),
         ];
@@ -626,7 +708,45 @@ impl ChatView {
             opening.speech.tts.as_deref(),
         );
         let last_image_model = default_image.clone();
+        let quick = opening.quick && opening.content.is_some() && opening.issue.is_none()
+            && matches!(opening.assistant.task(), "translate" | "explain" | "polish" | "summarize" | "ocr")
+            && opening.assistant.tools.is_empty() && opening.assistant.skills.is_empty()
+            && opening.content.as_ref().is_some_and(|content| opening.assistant.sends(Some(content.kind())));
         let mut view = Self {
+            quick,
+            quick_result: None,
+            history_after: 0,
+            hidden: false,
+            anchor: opening.anchor,
+            topmost: opening.assistant.window.pinned,
+            source: opening.source,
+            edit_target: opening.edit_target,
+            proposal: None,
+            applying: false,
+            run: None,
+            operation: 0,
+            scope: 0,
+            waiting_material: false,
+            quoting: false,
+            alternate: None,
+            drafts: Default::default(),
+            playback: None,
+            reading: None,
+            transcription: None,
+            dictation_id: 0,
+            draft_revision: 0,
+            delayed_dictation: None,
+            retry_speech: None,
+            retry_playback: None,
+            unsaved_images: None,
+            unsaved_audio: None,
+            saving_local: false,
+            close_requested: false,
+            next_material: false,
+            show_context: false,
+            term_editor: None,
+            preview_receipt: None,
+            retry_confirmation: None,
             handle,
             hwnd,
             glyph: Glyph::of(&opening.assistant),
@@ -649,13 +769,15 @@ impl ChatView {
             input,
             editing: None,
             edit_input,
-            scroll: ScrollHandle::new(),
-            follow: true,
+            scroll: {
+                let scroll = ListState::new(0, ListAlignment::Top, px(200.0));
+                scroll.set_follow_mode(FollowMode::Tail);
+                scroll
+            },
             abort: None,
             generation: 0,
             image_options: ImageOptions::default(),
             attachments: Vec::new(),
-            captured_reference: None,
             pending_reference: None,
             last_image_model,
             default_chat,
@@ -679,13 +801,7 @@ impl ChatView {
             saving_speech: None,
             recorder: None,
             transcribing: false,
-            dictated: None,
-            conversation: history::new_id(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|elapsed| elapsed.as_millis())
-                    .unwrap_or_default(),
-            ),
+            archive: Archive::new(history::unique_id(), 0, cx),
             created: crate::historyview::now(),
             kit: None,
             kit_loading: false,
@@ -701,21 +817,41 @@ impl ChatView {
         }
         if let Some(content) = opening.content {
             let kind = content.kind();
-            if let Content::Image(image) = &content {
-                let bytes = match image.format {
-                    ImageFormat::Png => Some(image.bytes.clone()),
-                    ImageFormat::Dib => imageview::dib_to_bmp(&image.bytes),
-                };
-                view.captured_reference = bytes.and_then(ReferenceImage::from_bytes);
-            }
             let (turn, thumbs) = first_turn(content);
             view.push(turn, thumbs, cx);
-            if view.assistant.sends(Some(kind)) {
-                view.request(cx);
+            if let Some(message) = view.messages.last_mut() {
+                message.original = Some(Original {
+                    image: message.thumbs.first().and_then(Option::as_ref)
+                        .and_then(|media| ReferenceImage::from_bytes(media.bytes().to_owned())).map(Arc::new),
+                    document: opening.document,
+                });
+            }
+            view.waiting_material = true;
+            if opening.issue.is_none() && view.ready(cx) && view.assistant.sends(Some(kind)) {
+                let (vision, tools) = view.route.as_ref().map(|route| route.capabilities(&view.catalog)).unwrap_or_default();
+                let needs_vision = view.messages.last().is_some_and(|m| !m.pictures.is_empty());
+                if (needs_vision && vision.is_none()) || (!view.assistant.tools.is_empty() && tools.is_none()) {
+                    view.quick = false;
+                    view.show_context = true;
+                    view.error = Some("未确认模型支持本次输入。核对发送范围后可手动发送或更换模型".into());
+                } else {
+                    view.submit(window, cx);
+                }
             }
         }
+        if let Some(issue) = opening.issue {
+            view.error = Some(issue);
+        } else if matches!(view.mode, Mode::Chat) && let Err(reason) = &view.route {
+            view.error = Some(reason.clone());
+        }
         view.place(opening.anchor);
-        view.input.update(cx, |input, cx| input.focus(window, cx));
+        if !view.quick {
+            view.input.update(cx, |input, cx| input.focus(window, cx));
+        }
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.upgrade().is_none_or(|view| view.update(cx, |view, cx| view.may_close(cx)))
+        });
         view
     }
 
@@ -737,10 +873,11 @@ impl ChatView {
                 quiet | SWP_NOSIZE,
             );
             let scale = win::scale_at(anchor);
-            let want = (
-                (prefs.width as f32 * scale).round() as i32,
-                (prefs.height as f32 * scale).round() as i32,
-            );
+            let want = if self.quick {
+                ((430.0 * scale).round() as i32, (226.0 * scale).round() as i32)
+            } else {
+                ((prefs.width as f32 * scale).round() as i32, (prefs.height as f32 * scale).round() as i32)
+            };
             let _ = SetWindowPos(
                 hwnd,
                 HWND::default(),
@@ -758,18 +895,23 @@ impl ChatView {
                 want.0 + (outer.right - outer.left) - inner.right,
                 want.1 + (outer.bottom - outer.top) - inner.bottom,
             );
+            let extent = match win::work_area_at(anchor) {
+                Some(area) => (extent.0.min(area.right - area.left), extent.1.min(area.bottom - area.top)),
+                None => extent,
+            };
             let gap = (12.0 * scale).round() as i32;
             let (x, y) = match win::work_area_at(anchor) {
                 Some(area) => panel::beside(anchor, extent, area, gap),
                 None => (anchor.x, anchor.y),
             };
-            let above = if prefs.pinned {
+            let above = if self.topmost || self.quick {
                 HWND_TOPMOST
             } else {
                 HWND_NOTOPMOST
             };
-            let _ = SetWindowPos(hwnd, above, x, y, extent.0, extent.1, SWP_SHOWWINDOW);
-            let _ = SetForegroundWindow(hwnd);
+            let flags = if self.quick { SWP_SHOWWINDOW | SWP_NOACTIVATE } else { SWP_SHOWWINDOW };
+            let _ = SetWindowPos(hwnd, above, x, y, extent.0, extent.1, flags);
+            if !self.quick { let _ = SetForegroundWindow(hwnd); }
         }
     }
 
@@ -796,6 +938,9 @@ impl ChatView {
         let view = (turn.role == Role::Assistant)
             .then(|| cx.new(|cx| TextViewState::markdown(&turn.text, cx)));
         self.messages.push(Message {
+            original: None,
+            receipt: self.run.as_ref().map_or_else(Receipt::default, |run| run.receipt.clone()),
+            plan: self.run.as_ref().map(|run| run.plan.clone()),
             role: turn.role,
             text: turn.text,
             pictures: turn.pictures,
@@ -813,9 +958,20 @@ impl ChatView {
     }
 
     /// Put a saved conversation back on screen, to be continued.
-    fn restore(&mut self, conversation: Conversation, cx: &mut Context<Self>) {
-        self.conversation = conversation.id;
+    fn restore(&mut self, mut conversation: Conversation, cx: &mut Context<Self>) {
+        crate::historyview::restrict_media(&mut conversation);
+        self.show_context = true;
+        self.scope = conversation.messages.iter().rev().filter_map(|m| m.receipt.as_ref())
+            .find(|r| r.purpose == Some(Purpose::Chat)).map_or(0, |r| r.scope);
+        self.archive = Archive::new(conversation.id, conversation.revision, cx);
+        self.operation = conversation.messages.iter().filter_map(|entry| entry.receipt.as_ref().map(|r| r.operation)).max().unwrap_or_default().max(1);
         self.created = conversation.created;
+        let revision = self.assistant_revision();
+        // Historical tool permissions are never imported into a new window.
+        // Keep whole tool rounds visible locally, including arguments and results.
+        let tool_rounds: std::collections::HashSet<_> = conversation.messages.iter()
+            .filter(|entry| !entry.calls.is_empty()).filter_map(|entry| entry.receipt.as_ref().map(|r| r.operation)).collect();
+        let same_assistant = conversation.assistant_id.as_ref().is_some_and(|id| id == &self.assistant.stable_id());
         for entry in conversation.messages {
             let role = if entry.role == "user" {
                 Role::User
@@ -840,11 +996,21 @@ impl ChatView {
             };
             self.push(turn, thumbs, cx);
             if let Some(message) = self.messages.last_mut() {
+                message.receipt = entry.receipt.unwrap_or_default();
+                if !same_assistant || message.receipt.assistant_revision != revision
+                    || message.receipt.status != Status::Complete || !entry.calls.is_empty()
+                    || tool_rounds.contains(&message.receipt.operation)
+                {
+                    message.receipt.excluded = true;
+                }
                 message.calls = entry
                     .calls
                     .into_iter()
                     .map(|saved| CallState {
-                        status: if saved.failed {
+                        abort: None,
+                        status: if saved.unknown { CallStatus::Unknown }
+                        else if saved.denied { CallStatus::Denied }
+                        else if saved.failed {
                             CallStatus::Failed
                         } else {
                             CallStatus::Done
@@ -856,6 +1022,7 @@ impl ChatView {
                             echo: saved.echo,
                         },
                         result: saved.result,
+                        review: None,
                         open: false,
                     })
                     .collect();
@@ -880,24 +1047,21 @@ impl ChatView {
 
     /// Save the conversation as it stands, off the UI thread.
     fn remember(&self) {
-        let answered = self.messages.iter().any(|m| m.role == Role::Assistant);
-        if !answered {
-            return;
-        }
-        let (purpose, model) = self.model_reference().map_or((None, String::new()), |(purpose, reference)| {
-            (Some(purpose), format!("{}/{}", reference.provider, reference.model))
-        });
+        if self.quick || self.operation <= self.history_after { return; }
+        let committed = &self.messages[..self.messages.len().saturating_sub(usize::from(self.waiting_material))];
+        let last = committed.last().map(|m| &m.receipt);
         let conversation = Conversation {
-            id: self.conversation.clone(),
+            id: String::new(),
+            revision: 0,
+            assistant_id: Some(self.assistant.stable_id()),
             assistant: self.assistant.name.clone(),
-            model,
-            purpose,
+            model: last.map(|r| r.model.clone()).unwrap_or_default(),
+            purpose: last.and_then(|r| r.purpose),
             created: self.created,
             updated: crate::historyview::now(),
-            messages: self
-                .messages
-                .iter()
+            messages: committed.iter()
                 .map(|m| Entry {
+                    receipt: Some(m.receipt.clone()),
                     role: if m.role == Role::User {
                         "user"
                     } else {
@@ -926,6 +1090,8 @@ impl ChatView {
                             echo: state.call.echo.clone(),
                             result: state.result.clone(),
                             failed: state.status != CallStatus::Done,
+                            denied: state.status == CallStatus::Denied,
+                            unknown: matches!(state.status, CallStatus::Running | CallStatus::Unknown),
                         })
                         .collect(),
                     audio: m.audio.as_ref().map(|card| SavedAudio {
@@ -936,62 +1102,7 @@ impl ChatView {
                 })
                 .collect(),
         };
-        if HISTORY_WRITER.send((crate::config_dir(), conversation)).is_err() {
-            info!("history: could not queue save");
-        }
-    }
-
-    /// Enter in the input box, or the send button.
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy() {
-            return;
-        }
-        self.editing = None;
-        let text = self.input.read(cx).value().trim().to_string();
-        // Enter itself lands in the box as a line break; clear that too.
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        let (extra_pictures, extra_thumbs): (Vec<Picture>, Vec<Option<MediaImage>>) =
-            if matches!(self.mode, Mode::Chat) {
-                self.attachments
-                    .drain(..)
-                    .map(|attachment| {
-                        let picture = Picture {
-                            mime: attachment.image.mime,
-                            base64: win::base64(&attachment.image.bytes),
-                        };
-                        (picture, attachment.media)
-                    })
-                    .unzip()
-            } else {
-                (Vec::new(), Vec::new())
-            };
-        // Content that was waiting for a question goes out with it.
-        match self
-            .messages
-            .last_mut()
-            .filter(|last| last.role == Role::User)
-        {
-            Some(waiting) => {
-                if !waiting.text.is_empty() && !text.is_empty() {
-                    waiting.text.push_str("\n\n");
-                }
-                waiting.text.push_str(&text);
-                waiting.pictures.extend(extra_pictures);
-                waiting.thumbs.extend(extra_thumbs);
-            }
-            None if text.is_empty() && extra_pictures.is_empty() => return,
-            None => self.push(
-                Turn {
-                    pictures: extra_pictures,
-                    ..Turn::user(text)
-                },
-                extra_thumbs,
-                cx,
-            ),
-        }
-        self.rounds = 0;
-        self.request(cx);
+        self.archive.enqueue(conversation);
     }
 
     fn model_reference(&self) -> Option<(Purpose, ModelRef)> {
@@ -1036,7 +1147,7 @@ impl ChatView {
 
     fn image_spec(&self) -> Option<ImageSpec> {
         let (provider, model) = self.image_route()?;
-        Some(ImageSpec::for_model(provider.api, model))
+        Some(ImageSpec::for_plugin(provider.api, model, provider.plugin.as_deref().or(provider.vertex.then_some("vertex"))))
     }
 
     /// Whether the composer accepts pasted/attached images in the current mode.
@@ -1053,6 +1164,11 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         self.error = None;
+        if self.mode.purpose() != purpose && self.busy() {
+            return self.show_notice("完成本次任务后再切换用途", cx);
+        }
+        self.swap_draft(purpose, window, cx);
+        self.term_editor = None;
         self.voice_generation += 1;
         self.voice_loading = false;
         self.voice_error = None;
@@ -1070,18 +1186,11 @@ impl ChatView {
                     model,
                 };
                 if let Some((provider, model)) = self.image_route() {
-                    let spec = ImageSpec::for_model(provider.api, model);
-                    let is_xai = provider.api == image::ImageApi::Xai;
-                    self.image_options = ImageOptions::new(provider, spec);
-                    if is_xai {
-                        self.attachments.truncate(5);
-                    }
+                    let spec = ImageSpec::for_plugin(provider.api, model, provider.plugin.as_deref().or(provider.vertex.then_some("vertex")));
+                    self.image_options = ImageOptions::new(provider, spec.clone());
                     if spec.supports_edit {
                         self.last_image_model = Some(reference.clone());
                         if let Some(image) = self.pending_reference.take() {
-                            self.attachments.clear();
-                            self.attach(image);
-                        } else if let Some(image) = self.captured_reference.take() {
                             self.attach(image);
                         }
                     } else {
@@ -1100,7 +1209,7 @@ impl ChatView {
                     let provider = provider.clone();
                     self.tts_options =
                         speech::tts_options(&provider, &speech::TtsOptions::default());
-                    if provider.api == SpeechApi::Elevenlabs {
+                    if voice_features(provider.api, provider.plugin.as_deref()).directory {
                         self.fetch_voices(provider, cx);
                     }
                 }
@@ -1118,15 +1227,8 @@ impl ChatView {
             .iter()
             .any(|attachment| attachment.image == image)
         {
-            if self
-                .image_route()
-                .is_some_and(|(provider, _)| provider.api == image::ImageApi::Xai)
-                && self.attachments.len() >= 5
-            {
-                self.attachments.remove(0);
-            }
             let media = MediaImage::from_bytes(image.bytes.clone());
-            self.attachments.push(Attachment { image, media });
+            self.attachments.push(Attachment { image, media, from_original: false });
         }
     }
 
@@ -1169,7 +1271,6 @@ impl ChatView {
                 return cx.notify();
             }
         }
-        self.attachments.clear();
         self.attach(image);
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
@@ -1188,15 +1289,14 @@ impl ChatView {
     /// Ask for a reply to the conversation so far.
     fn request(&mut self, cx: &mut Context<Self>) {
         self.error = None;
-        self.follow = true;
-        match &self.mode {
-            Mode::Image { .. } => return self.generate(cx),
-            Mode::Speech { .. } => return self.synthesize(cx),
-            Mode::Chat => {}
+        let Some(run) = &self.run else { return };
+        match run.plan.as_ref() {
+            Plan::Image(..) => return self.generate(cx),
+            Plan::Speech(..) => return self.synthesize(cx),
+            Plan::Chat(_) => {}
         }
-        if let Err(problem) = &self.route {
-            self.error = Some(problem.clone());
-            return cx.notify();
+        if let Err(reason) = self.check_run_documents() {
+            return self.reject_tools(reason, cx);
         }
         // The reply fills in as it streams.
         if !self.messages.last().is_some_and(Message::blank) {
@@ -1207,43 +1307,83 @@ impl ChatView {
         // Servers start the first time they are needed, which can take a
         // moment; the request goes out once they are up.
         let equipped = !self.assistant.tools.is_empty() || !self.assistant.skills.is_empty();
-        if equipped && self.kit.is_none() {
+        if equipped {
             self.kit_loading = true;
             let (assistant, dir) = (self.assistant.clone(), crate::config_dir());
+            let previous = self.kit.clone();
             let (tx, rx) = async_channel::bounded(1);
-            std::thread::spawn(move || {
-                let _ = tx.send_blocking(Kit::gather(&dir, &assistant));
+            let worker = std::thread::Builder::new().name("myuri-tool-scope".into()).spawn(move || {
+                let kit = previous.unwrap_or_else(|| Arc::new(Kit::gather(&dir, &assistant)));
+                // Revalidate before every dispatch, including the continuation
+                // after a tool ran or waited on approval. Keep disk I/O off GPUI.
+                let checked = if kit.problems.is_empty() {
+                    kit.check_current().map(|()| kit)
+                } else {
+                    Err(kit.problems.join("；"))
+                };
+                let _ = tx.send_blocking(checked);
             });
+            if worker.is_err() {
+                return self.reject_tools("无法启动工具权限检查，未发送材料".into(), cx);
+            }
             cx.spawn(async move |this, cx| {
-                let Ok(kit) = rx.recv().await else { return };
+                let checked = rx.recv().await.unwrap_or_else(|_| Err("工具权限检查中断，未发送材料".into()));
                 let _ = this.update(cx, |this, cx| {
-                    let problems = kit.problems.join("；");
-                    this.kit = Some(Arc::new(kit));
-                    if this.generation == generation {
-                        this.kit_loading = false;
-                        this.request(cx);
-                        if !problems.is_empty() {
-                            this.error = Some(problems);
+                    if this.generation != generation || this.run.is_none() { return; }
+                    match checked {
+                        Ok(kit) => {
+                            this.kit_loading = false;
+                            this.kit = Some(kit.clone());
+                            this.dispatch_chat(generation, kit, cx);
                         }
+                        Err(reason) => this.reject_tools(reason, cx),
                     }
-                    cx.notify();
                 });
-            })
-            .detach();
+            }).detach();
             return cx.notify();
+        }
+        self.dispatch_chat(generation, Arc::default(), cx);
+    }
+
+    fn reject_tools(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.trusted.clear();
+        self.kit = None;
+        self.error = Some(reason);
+        self.drop_empty_reply();
+        self.finish(Status::Failed);
+        cx.notify();
+    }
+
+    fn dispatch_chat(&mut self, generation: u64, kit: Arc<Kit>, cx: &mut Context<Self>) {
+        if let Err(reason) = self.check_run_documents() {
+            return self.reject_tools(reason, cx);
         }
         let turns = outgoing_turns(&self.messages[..self.messages.len() - 1]);
         if turns.is_empty() {
             self.drop_empty_reply();
+            self.finish(Status::Failed);
             return cx.notify();
         }
-        let (tx, rx) = async_channel::unbounded();
-        let Ok(route) = &self.route else { return };
-        let info = self.catalog.lookup(&route.model);
-        let (reasoning, temperature) = (self.reasoning, self.assistant.temperature);
-        let kit = self.kit.clone().unwrap_or_default();
-        let system = format!("{}{}", self.system, kit.prompt);
+        let (tx, rx) = async_channel::bounded(256);
+        let Some(run) = &self.run else { return };
+        let Plan::Chat(route) = run.plan.as_ref() else { return };
+        let model_info = route.model_info(&self.catalog);
+        let info = model_info.as_ref();
+        let (reasoning, temperature) = (run.receipt.reasoning, self.assistant.temperature);
+        let system = format!("{}{}", run.system, kit.prompt);
+        let estimate = context::estimate(&system, &turns, &kit.tools);
+        if let Err(reason) = estimate.check(info, route.capabilities(&self.catalog)) {
+            self.error = Some(reason);
+            self.drop_empty_reply();
+            self.finish(Status::Failed);
+            return cx.notify();
+        }
+        if let Some(reply) = self.messages.last_mut() {
+            estimate.note(&mut reply.receipt);
+            reply.receipt.timings.dispatched_ms = Some(run.elapsed_ms());
+        }
         self.abort = Some(route.send(
+            &self.assistant,
             &system,
             &turns,
             reasoning,
@@ -1251,15 +1391,20 @@ impl ChatView {
             info,
             &kit.tools,
             move |event| {
-                let _ = tx.try_send(event);
+                let _ = tx.send_blocking(event);
             },
         ));
         cx.spawn(async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 // Take everything that has arrived, so a burst costs one frame.
                 let mut events = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    events.push(more);
+                for _ in 1..256 {
+                    let Ok(more) = rx.try_recv() else { break };
+                    match (events.last_mut(), more) {
+                        (Some(Event::Text(prev)), Event::Text(next))
+                        | (Some(Event::Reasoning(prev)), Event::Reasoning(next)) => prev.push_str(&next),
+                        (_, event) => events.push(event),
+                    }
                 }
                 if this
                     .update(cx, |this, cx| this.on_events(generation, events, cx))
@@ -1274,8 +1419,20 @@ impl ChatView {
     }
 
     fn on_events(&mut self, generation: u64, events: Vec<Event>, cx: &mut Context<Self>) {
-        if generation != self.generation {
+        if generation != self.generation || self.run.is_none() || self.abort.is_none() {
             return;
+        }
+        if let Some(run) = &self.run && let Some(reply) = self.messages.last_mut() {
+            let timing = &mut reply.receipt.timings;
+            let elapsed = run.elapsed_ms();
+            if events.iter().any(|event| !matches!(event, Event::Dispatch(_))) {
+                timing.first_event_ms.get_or_insert(elapsed);
+            }
+            if timing.first_text_ms.is_none() && events.iter().any(|e| matches!(e, Event::Text(t) if !t.is_empty())) {
+                timing.first_text_ms = Some(elapsed);
+                crate::applog::debug!("task: dispatch {:?}, first event {:?}, first text {} ms",
+                    timing.dispatched_ms, timing.first_event_ms, elapsed);
+            }
         }
         for event in events {
             match event {
@@ -1300,50 +1457,63 @@ impl ChatView {
                     if let Some(reply) = self.messages.last_mut() {
                         reply.calls.push(CallState {
                             call,
+                            abort: None,
                             status: CallStatus::Pending,
                             result: String::new(),
+                            review: None,
                             open: false,
                         });
                     }
                 }
+                Event::Dispatch(parameters) => {
+                    if let Some(reply) = self.messages.last_mut() {
+                        reply.receipt.parameters = parameters;
+                    }
+                }
+                Event::Usage { input, output, cached, cache_write, thinking, model } => {
+                    if let Some(reply) = self.messages.last_mut() {
+                        let usage = reply.receipt.usage.get_or_insert_with(Usage::default);
+                        if input.is_some() { usage.input = input; }
+                        if output.is_some() { usage.output = output; }
+                        if cached.is_some() { usage.cached = cached; }
+                        if cache_write.is_some() { usage.cache_write = cache_write; }
+                        if thinking.is_some() { usage.thinking = thinking; }
+                        if model.is_some() { usage.model = model; }
+                        let model = usage.model.as_deref().or_else(|| self.run.as_ref().and_then(|r| match r.plan.as_ref() {
+                            Plan::Chat(route) => Some(route.effective_model()),
+                            _ => None,
+                        }));
+                        usage.rates = model.and_then(|id| self.catalog.lookup_direct(id))
+                            .and_then(myuri_core::history::ReferenceRates::from_info);
+                    }
+                }
                 Event::Done => {
                     self.abort = None;
-                    if let Some(reply) = self.messages.last_mut()
-                        && reply.thought_for.is_none()
-                    {
+                    let Some(reply) = self.messages.last_mut() else { return };
+                    if reply.thought_for.is_none() {
                         reply.thought_for = reply.thinking_since.map(|since| since.elapsed());
                     }
-                    // A reply with nothing in it would vanish without a word.
-                    if self.messages.last().is_some_and(Message::blank) {
-                        self.error = Some("模型什么都没返回，可以重试或换个模型".into());
+                    if !reply.calls.is_empty() {
+                        self.remember();
+                        self.advance(cx);
+                    } else if reply.text.trim().is_empty() {
+                        self.error = Some("未收到正文，已停止本次任务".into());
+                        self.drop_empty_reply();
+                        self.finish(Status::Failed);
+                    } else {
+                        self.finish(Status::Complete);
                     }
-                    self.drop_empty_reply();
-                    self.remember();
-                    // The model asked for tools: run them, then ask again.
-                    self.advance(cx);
+                    break;
                 }
                 Event::Error(reason) => {
-                    self.abort = None;
                     self.error = Some(reason);
-                    for state in self
-                        .messages
-                        .last_mut()
-                        .into_iter()
-                        .flat_map(|message| &mut message.calls)
-                    {
-                        if !state.settled() {
-                            state.status = CallStatus::Failed;
-                            state.result = "The request failed before the tool completed.".into();
-                        }
-                    }
+                    self.interrupt_calls();
+                    let partial = self.messages.last().is_some_and(|m| !m.text.is_empty());
                     self.drop_empty_reply();
-                    // What arrived before the failure is kept.
-                    self.remember();
+                    self.finish(if partial { Status::Partial } else { Status::Failed });
+                    break;
                 }
             }
-        }
-        if self.follow {
-            self.scroll.scroll_to_bottom();
         }
         cx.notify();
     }
@@ -1356,46 +1526,28 @@ impl ChatView {
             .filter(|m| m.role == Role::User)
             .map(|m| m.text.clone())
             .unwrap_or_default();
-        let Some((provider, model)) = self.image_route() else {
-            self.error = Some("选择生图模型".into());
-            return cx.notify();
-        };
-        if prompt.is_empty() {
-            self.error = Some("输入生图提示词".into());
-            return cx.notify();
-        }
-        let references = if ImageSpec::for_model(provider.api, model).supports_edit {
-            self.attachments
-                .iter()
-                .map(|attachment| attachment.image.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let (provider, model) = (provider.clone(), model.to_string());
+        let Some(plan) = self.run.as_ref().map(|r| r.plan.clone()) else { return };
         self.push(Turn::assistant(""), Vec::new(), cx);
         self.generation += 1;
         let generation = self.generation;
         let abort = Abort::new();
         self.abort = Some(abort.clone());
-        let ImageOptions {
-            size,
-            resolution,
-            quality,
-            format,
-        } = self.image_options;
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, rx) = async_channel::bounded(1);
+        let session = self.archive.id();
         std::thread::spawn(move || {
+            let Plan::Image(provider, model, options, references) = plan.as_ref() else { return };
             let request = ImageRequest {
-                model: &model,
+                model,
                 prompt: &prompt,
-                size,
-                resolution,
-                quality,
-                format,
-                references: &references,
+                size: options.size.as_deref(),
+                resolution: options.resolution.as_deref(),
+                quality: options.quality.as_deref(),
+                format: options.format.as_deref(),
+                references,
             };
-            let _ = tx.send_blocking(images::generate_with_abort(&provider, &request, &abort));
+            let result = images::generate_report(provider, &request, &abort, &session)
+                .map(|report| media::PendingImages::new(report).persist(Some(&abort)));
+            let _ = tx.send_blocking(result);
         });
         cx.spawn(async move |this, cx| {
             if let Ok(result) = rx.recv().await {
@@ -1410,7 +1562,7 @@ impl ChatView {
     fn on_generated(
         &mut self,
         generation: u64,
-        result: Result<Vec<Vec<u8>>, String>,
+        result: Result<media::SavedImages, String>,
         cx: &mut Context<Self>,
     ) {
         if generation != self.generation {
@@ -1421,71 +1573,46 @@ impl ChatView {
             Err(reason) => {
                 self.error = Some(reason);
                 self.drop_empty_reply();
+                self.finish(Status::Failed);
             }
-            Ok(pictures) => {
-                let folder = images::folder();
-                let mut shots = Vec::new();
-                for (index, bytes) in pictures.iter().enumerate() {
-                    match images::save(&folder, bytes, index) {
-                        Ok(path) => shots.push(Shot {
-                            media: MediaImage::from_saved_bytes(bytes.clone(), path.clone()),
-                            path,
-                        }),
-                        Err(reason) => self.error = Some(reason),
-                    }
-                }
-                if shots.is_empty() {
+            Ok(saved) => {
+                self.error = saved.warning;
+                self.unsaved_images = saved.pending;
+                if saved.shots.is_empty() && self.unsaved_images.is_none() {
+                    self.error.get_or_insert_with(|| "没有收到图片".into());
                     self.drop_empty_reply();
                 } else if let Some(reply) = self.messages.last_mut() {
-                    reply.shots = shots;
-                    self.remember();
+                    reply.shots = saved.shots;
                 }
+                self.finish(if self.error.is_none() { Status::Complete } else { Status::Partial });
             }
-        }
-        if self.follow {
-            self.scroll.scroll_to_bottom();
         }
         cx.notify();
     }
 
     fn synthesize(&mut self, cx: &mut Context<Self>) {
-        let Some((provider, model)) = self.direct_speech_route() else {
-            self.error = Some("选择语音模型".into());
-            return cx.notify();
-        };
-        let Some(text) = self
-            .messages
-            .last()
-            .filter(|message| message.role == Role::User && !message.text.is_empty())
-            .map(|message| message.text.clone())
-        else {
-            return;
-        };
-        let (provider, model) = (provider.clone(), model.to_string());
-        let (options, voice) = (self.tts_options.clone(), self.voice_label());
+        let Some(plan) = self.run.as_ref().map(|r| r.plan.clone()) else { return };
+        let Some(text) = self.messages.last().map(|m| m.text.clone()) else { return };
         self.push(Turn::assistant(""), Vec::new(), cx);
         self.generation += 1;
         let generation = self.generation;
         let abort = Abort::new();
         self.abort = Some(abort.clone());
         let (tx, rx) = async_channel::bounded(1);
+        let session = self.archive.id();
         std::thread::spawn(move || {
-            let result =
-                speech::tts_with_abort(&provider, &model, &text, &options, &abort).and_then(
-                    |clip| {
-                        if abort.is_stopped() {
-                            return Err("请求已停止".into());
-                        }
-                        let path = speech::save(&speech::folder(), &clip.bytes, clip.ext)?;
-                        let duration = speech::duration_saved(&path)?;
-                        let summary = voice_summary(&voice, provider.api, &options);
-                        Ok(AudioCard {
-                            path,
-                            duration,
-                            summary,
-                        })
-                    },
-                );
+            let Plan::Speech(provider, model, options, voice) = plan.as_ref() else { return };
+            let result = speech::tts_with_abort(provider, model, &text, options, &abort, &session)
+                .map_err(|reason| (reason, None)).and_then(|clip| {
+                    if abort.is_stopped() { return Err(("请求已停止".to_string(), None)); }
+                    let path = match speech::save(&speech::folder(), &clip.bytes, clip.ext) {
+                        Ok(path) => path,
+                        Err(reason) => return Err((reason, Some(clip))),
+                    };
+                    let duration = speech::duration_saved(&path).map_err(|reason| (format!("音频已保存，读取时长失败。{reason}"), None))?;
+                    let summary = voice_summary(voice, voice_features(provider.api, provider.plugin.as_deref()), options);
+                    Ok(AudioCard { path, duration, summary })
+                });
             let _ = tx.send_blocking(result);
         });
         cx.spawn(async move |this, cx| {
@@ -1500,15 +1627,14 @@ impl ChatView {
                         if let Some(reply) = this.messages.last_mut() {
                             reply.audio = Some(audio);
                         }
-                        this.remember();
+                        this.finish(Status::Complete);
                     }
-                    Err(reason) => {
+                    Err((reason, clip)) => {
+                        this.unsaved_audio = clip;
                         this.error = Some(reason);
                         this.drop_empty_reply();
+                        this.finish(Status::Failed);
                     }
-                }
-                if this.follow {
-                    this.scroll.scroll_to_bottom();
                 }
                 cx.notify();
             });
@@ -1524,9 +1650,8 @@ impl ChatView {
         }
     }
 
-    /// Move the newest reply's tool calls along: ask the user where the
-    /// server wants that, start the rest, and once every call has an answer
-    /// send them all back to the model.
+    /// Validate the complete batch before authorizing it. Start at most one
+    /// call, and wait for its reply or the user's decision before continuing.
     fn advance(&mut self, cx: &mut Context<Self>) {
         let Some(index) = self.messages.len().checked_sub(1) else {
             return;
@@ -1534,39 +1659,46 @@ impl ChatView {
         if self.messages[index].calls.is_empty() {
             return;
         }
+        if self.run.is_none() || self.abort.is_some() { return; }
         let kit = self.kit.clone().unwrap_or_default();
+        // Check all arguments first, before launching any operation.
+        if self.messages[index].calls.iter().all(|s| s.status == CallStatus::Pending)
+            && let Err(reason) = CallState::validate_group(&mut self.messages[index].calls, &kit) {
+            self.error = Some(reason);
+            self.interrupt_calls();
+            self.finish(Status::Failed);
+            return cx.notify();
+        }
         for n in 0..self.messages[index].calls.len() {
-            if self.messages[index].calls[n].status != CallStatus::Pending {
-                continue;
-            }
-            let name = self.messages[index].calls[n].call.name.clone();
-            let asks = kit.asks_first(&name)
-                && !kit
-                    .server(&name)
-                    .is_some_and(|server| self.trusted.contains(server));
-            if asks {
+            let state = &self.messages[index].calls[n];
+            if state.settled() { continue; }
+            if state.status != CallStatus::Pending { return; }
+            let name = &state.call.name;
+            let trusted = self.permission(&kit, &state.call).is_some_and(|key| self.trusted.contains(&key));
+            if kit.asks_first(name) && !trusted {
                 self.messages[index].calls[n].status = CallStatus::Waiting;
             } else {
                 self.run_call(index, n, cx);
             }
+            return cx.notify();
         }
-        if self.messages[index].calls.iter().all(CallState::settled) && self.abort.is_none() {
-            self.remember();
-            if !matches!(self.mode, Mode::Chat) {
-                return cx.notify();
-            }
-            self.rounds += 1;
-            if self.rounds > MAX_ROUNDS {
-                self.error = Some(format!("连着调用了 {MAX_ROUNDS} 轮工具，先停在这里"));
-            } else {
-                self.request(cx);
-            }
+        self.remember();
+        self.rounds += 1;
+        if self.rounds >= MAX_ROUNDS {
+            self.error = Some(format!("连着调用了 {MAX_ROUNDS} 轮工具，先停在这里"));
+            self.finish(Status::Partial);
+        } else {
+            self.request(cx);
         }
         cx.notify();
     }
 
     /// Carry out one tool call off the UI thread.
     fn run_call(&mut self, index: usize, n: usize, cx: &mut Context<Self>) {
+        if let Err(reason) = self.check_run_documents() {
+            self.interrupt_calls();
+            return self.reject_tools(reason, cx);
+        }
         let Some(kit) = self.kit.clone() else {
             let state = &mut self.messages[index].calls[n];
             state.status = CallStatus::Failed;
@@ -1575,11 +1707,13 @@ impl ChatView {
         };
         let state = &mut self.messages[index].calls[n];
         state.status = CallStatus::Running;
+        let abort = Abort::new();
+        state.abort = Some(abort.clone());
         let (name, arguments) = (state.call.name.clone(), state.call.arguments.clone());
         let generation = self.generation;
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            let _ = tx.send_blocking(kit.call(&name, &arguments));
+            let _ = tx.send_blocking(kit.call_cancellable(&name, &arguments, &abort));
         });
         cx.spawn(async move |this, cx| {
             let Ok(outcome) = rx.recv().await else { return };
@@ -1594,17 +1728,30 @@ impl ChatView {
                 else {
                     return;
                 };
+                state.abort = None;
                 match outcome {
                     Ok(text) => {
+                        if text.chars().nth(RESULT_PREVIEW).is_some() {
+                            let mut bounded = text;
+                            if let Some((cut, _)) = bounded.char_indices().nth(MAX_RESULT) {
+                                bounded.truncate(cut);
+                                bounded.push_str("\n…(truncated)");
+                                bounded.shrink_to_fit();
+                            }
+                            state.status = CallStatus::Review;
+                            state.review = Some(bounded);
+                            return cx.notify();
+                        }
                         state.status = CallStatus::Done;
-                        state.result = match text.char_indices().nth(MAX_RESULT) {
-                            Some((cut, _)) => format!("{}\n…(truncated)", &text[..cut]),
-                            None => text,
-                        };
+                        state.result = text;
                     }
                     Err(reason) => {
-                        state.status = CallStatus::Failed;
-                        state.result = format!("Error: {reason}");
+                        state.status = CallStatus::Unknown;
+                        state.result = reason;
+                        this.interrupt_calls();
+                        this.error = Some("工具未返回可确认的结果，已停止后续操作".into());
+                        this.finish(Status::Failed);
+                        return cx.notify();
                     }
                 }
                 this.advance(cx);
@@ -1613,8 +1760,21 @@ impl ChatView {
         .detach();
     }
 
-    /// The user answered the question whether a tool may run. `always`
-    /// extends a yes to the rest of the conversation for that server.
+    fn review_result(&mut self, generation: u64, index: usize, n: usize, size: usize, cx: &mut Context<Self>) {
+        if generation != self.generation || self.run.is_none() { return; }
+        let Some(state) = self.messages.get_mut(index).and_then(|m| m.calls.get_mut(n)) else { return };
+        if state.status != CallStatus::Review { return; }
+        let Some(text) = state.review.take() else { return };
+        state.result = match size {
+            0 => "The tool ran, but the user has withheld the output.".into(),
+            RESULT_PREVIEW => format!("{}\n…(truncated)", text.chars().take(RESULT_PREVIEW).collect::<String>()),
+            _ => text,
+        };
+        state.status = CallStatus::Done;
+        self.advance(cx);
+    }
+
+    /// Reusable approvals stay bound to the server revision, tool, destination and material scope.
     fn decide(
         &mut self,
         index: usize,
@@ -1636,20 +1796,13 @@ impl ChatView {
         if !allow {
             state.status = CallStatus::Denied;
             state.result = "The user declined this tool call.".into();
-        } else if always {
-            let name = state.call.name.clone();
-            let server = self
-                .kit
-                .as_ref()
-                .and_then(|kit| kit.server(&name).map(str::to_string));
-            self.trusted.extend(server);
-            // Others waiting on the same server go ahead too.
-            for state in &mut self.messages[index].calls {
-                if state.status == CallStatus::Waiting {
-                    state.status = CallStatus::Pending;
+        } else {
+            if always {
+                let call = &self.messages[index].calls[n].call;
+                if let Some(key) = self.kit.as_ref().and_then(|kit| self.permission(kit, call)) {
+                    self.trusted.insert(key);
                 }
             }
-        } else {
             self.run_call(index, n, cx);
         }
         self.advance(cx);
@@ -1662,66 +1815,40 @@ impl ChatView {
         self.kit_loading = false;
         // Whatever the stopped request still delivers belongs to nobody.
         self.generation += 1;
-        // Every call needs an answer before the conversation can go on.
-        for state in self
-            .messages
-            .last_mut()
-            .into_iter()
-            .flat_map(|m| &mut m.calls)
-        {
-            if !state.settled() {
-                state.status = CallStatus::Denied;
-                state.result = "Cancelled by the user.".into();
-            }
-        }
+        self.interrupt_calls();
         self.drop_empty_reply();
-        // What arrived before the stop is kept.
-        self.remember();
+        self.finish(Status::Stopped);
+        if self.quick { self.error = Some("已停止等待，未自动重发".into()); }
         cx.notify();
     }
 
-    fn retry(&mut self, cx: &mut Context<Self>) {
-        if self.busy() {
+    fn retry_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.busy() || self.waiting_material || index >= self.messages.len() {
             return;
         }
-        // Tool rounds make several replies to one question; redo them all.
-        while self
-            .messages
-            .last()
-            .is_some_and(|m| m.role == Role::Assistant)
-        {
-            self.messages.pop();
+        let id = self.messages[index].receipt.operation;
+        let Some(user) = self.messages[..=index].iter().rposition(|m| m.role == Role::User && m.receipt.operation == id) else {
+            return self.show_notice("原提问已移除", cx);
+        };
+        if self.messages[user].plan.is_none() {
+            return self.show_notice("无法核对原请求，请复制需要的材料后新提问", cx);
         }
-        if !self.messages.is_empty() {
-            self.editing = None;
-            self.rounds = 0;
-            self.request(cx);
-        }
+        self.retry_confirmation = Some((user, id));
+        cx.notify();
     }
 
-    fn retry_at(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.busy() || index >= self.messages.len() {
-            return;
-        }
+    fn confirm_retry(&mut self, user: usize, id: u64, cx: &mut Context<Self>) {
+        if self.retry_confirmation != Some((user, id)) || self.busy() || self.applying || self.waiting_material
+            || self.messages.get(user).is_none_or(|m| m.receipt.operation != id || m.role != Role::User)
+        { return; }
+        self.retry_confirmation = None;
         self.stop_playing();
         self.editing = None;
-        let cut = if self.messages[index].role == Role::User {
-            index + 1
-        } else {
-            let mut cut = index;
-            while cut > 0 && self.messages[cut - 1].role == Role::Assistant {
-                cut -= 1;
-            }
-            cut
-        };
-        self.messages.truncate(cut);
-        if self.messages.last().is_some_and(|m| m.role == Role::User) {
-            self.rounds = 0;
-            self.request(cx);
-        } else {
-            self.remember();
-            cx.notify();
-        }
+        self.alternate = Some(self.messages.clone());
+        if user != 0 { self.edit_target = None; }
+        self.messages.truncate(user + 1);
+        self.trusted.clear();
+        self.start_run(cx);
     }
 
     fn delete_message(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1736,7 +1863,26 @@ impl ChatView {
         {
             self.editing = Some(editing - 1);
         }
-        self.messages.remove(index);
+        if index < self.scroll.item_count() { self.scroll.splice(index..index + 1, 0); }
+        let removed = self.messages.remove(index);
+        if removed.original.is_some() {
+            self.edit_target = None;
+            self.release_original_attachments();
+        }
+        self.lightbox = None;
+        self.pending_reference = None;
+        self.retry_confirmation = None;
+        if self.waiting_material && index == self.messages.len() {
+            self.waiting_material = false;
+            self.quoting = false;
+        }
+        for message in &mut self.messages {
+            if message.receipt.operation == removed.receipt.operation { message.receipt.excluded = true; }
+        }
+        self.alternate = None;
+        self.proposal = None;
+        self.retry_speech = None;
+        self.retry_playback = None;
         self.error = None;
         self.remember();
         cx.notify();
@@ -1750,6 +1896,8 @@ impl ChatView {
             return;
         };
         self.editing = Some(index);
+        self.retry_playback = None;
+        self.retry_speech = None;
         self.edit_input.update(cx, |input, cx| {
             input.set_value(text, window, cx);
             input.focus(window, cx);
@@ -1770,22 +1918,33 @@ impl ChatView {
         if self.busy() || index >= self.messages.len() {
             return cx.notify();
         }
-        let updated = self.edit_input.read(cx).value().trim().to_string();
-        if updated.is_empty() && self.messages[index].pictures.is_empty() {
+        let updated = self.edit_input.read(cx).value().to_string();
+        if updated.trim().is_empty() && self.messages[index].pictures.is_empty() {
             self.input.update(cx, |input, cx| input.focus(window, cx));
             return cx.notify();
         }
         let is_user = self.messages[index].role == Role::User;
+        if resend && is_user && !self.waiting_material && self.messages[index].plan.is_none() {
+            return self.show_notice("原请求无法核对，请另开提问", cx);
+        }
+        if !self.waiting_material {
+            self.alternate = Some(self.messages.clone());
+        }
+        self.proposal = None;
+        self.messages[index].receipt.edited = true;
+        if is_user { self.edit_target = None; }
         self.messages[index].text = updated.clone();
         if !is_user {
             self.messages[index].view = Some(cx.new(|cx| TextViewState::markdown(&updated, cx)));
         }
         self.input.update(cx, |input, cx| input.focus(window, cx));
-        if resend && is_user {
+        if resend && is_user && self.waiting_material && index + 1 == self.messages.len() {
+            self.submit(window, cx);
+        } else if resend && is_user && !self.waiting_material {
             self.stop_playing();
             self.messages.truncate(index + 1);
-            self.rounds = 0;
-            self.request(cx);
+            self.trusted.clear();
+            self.start_run(cx);
         } else {
             self.remember();
             cx.notify();
@@ -1793,6 +1952,9 @@ impl ChatView {
     }
 
     fn clear_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.applying || self.pending_save() {
+            return self.show_notice("请先处理待保存内容", cx);
+        }
         self.lightbox = None;
         if self.busy() {
             self.stop(cx);
@@ -1800,25 +1962,34 @@ impl ChatView {
             self.remember();
         }
         self.stop_playing();
-        if let Some(recorder) = self.recorder.take() {
-            let _ = recorder.stop();
-        }
-        self.transcribing = false;
-        self.dictated = None;
+        self.cancel_dictation();
+        self.waiting_material = false;
+        self.quoting = false;
+        self.alternate = None;
+        self.proposal = None;
+        self.edit_target = None;
+        self.retry_confirmation = None;
+        self.next_material = false;
+        self.term_editor = None;
+        self.show_context = false;
+        self.preview_receipt = None;
+        self.retry_playback = None;
+        self.retry_speech = None;
+        self.kit = None;
+        self.drafts = Default::default();
+        self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.messages.clear();
+        self.operation = 0;
+        self.history_after = 0;
+        self.scope = 0;
+        self.scroll.reset(0);
         self.editing = None;
         self.error = None;
         self.attachments.clear();
-        self.captured_reference = None;
         self.pending_reference = None;
         self.trusted.clear();
         self.rounds = 0;
-        self.conversation = history::new_id(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_millis())
-                .unwrap_or_default(),
-        );
+        self.archive = Archive::new(history::unique_id(), 0, cx);
         self.created = crate::historyview::now();
         self.input.update(cx, |input, cx| input.focus(window, cx));
         self.show_notice("已清空上下文", cx);
@@ -2008,58 +2179,35 @@ impl ChatView {
     ) {
         let dir = crate::config_dir();
         let written = format!("{}/{}", model.provider, model.model);
-        let outcome: Result<String, String> = match (purpose, scope) {
-            (Purpose::Chat, DefaultScope::Global) => {
-                let path = dir.join(config::SETTINGS_FILE);
-                std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|source| {
-                        let next = edit::set_setting(&source, "models", "default", Field::Text(written.clone()))?;
-                        config::parse_settings(&next)?;
-                        std::fs::write(&path, next).map_err(|e| e.to_string())?;
-                        Ok("已设为全局默认".into())
-                    })
-            }
-            (Purpose::Chat, DefaultScope::Assistant) => {
-                let path = dir.join(config::ASSISTANTS_FILE);
-                std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|source| {
-                        let next = edit::set_entry(
-                            &source,
-                            "assistant",
-                            "name",
-                            &self.assistant.name,
-                            &[("model", Field::Text(written.clone()))],
-                        )?;
-                        config::parse_assistants(&next)?;
-                        std::fs::write(&path, next).map_err(|e| e.to_string())?;
-                        Ok(format!("已设为「{}」默认", self.assistant.name))
-                    })
-            }
-            (Purpose::Images, _) => {
-                let path = dir.join(config::SETTINGS_FILE);
-                std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|source| {
-                        let next = edit::set_setting(&source, "image", "default", Field::Text(written.clone()))?;
-                        config::parse_settings(&next)?;
-                        std::fs::write(&path, next).map_err(|e| e.to_string())?;
-                        Ok("已设为默认生图".into())
-                    })
-            }
-            (Purpose::Speech, _) => {
-                let path = dir.join(config::SETTINGS_FILE);
-                std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|source| {
-                        let next = edit::set_setting(&source, "speech", "tts", Field::Text(written.clone()))?;
-                        config::parse_settings(&next)?;
-                        std::fs::write(&path, next).map_err(|e| e.to_string())?;
-                        Ok("已设为默认语音".into())
-                    })
-            }
-        };
+        let outcome = (|| -> Result<String, String> {
+            let (name, table, key, label) = match (purpose, scope) {
+                (Purpose::Chat, DefaultScope::Assistant) => (config::ASSISTANTS_FILE, "assistant", "model", format!("已设为「{}」默认", self.assistant.name)),
+                (Purpose::Chat, DefaultScope::Global) => (config::SETTINGS_FILE, "models", "default", "已设为全局默认".into()),
+                (Purpose::Images, _) => (config::SETTINGS_FILE, "image", "default", "已设为默认生图".into()),
+                (Purpose::Speech, _) => (config::SETTINGS_FILE, "speech", "tts", "已设为默认语音".into()),
+            };
+            let source = std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())?;
+            let value = Field::Text(written.clone());
+            let next = if name == config::ASSISTANTS_FILE {
+                let (identity, id) = match self.assistant.id.as_deref() {
+                    Some(id) => ("id", id),
+                    None => ("name", self.assistant.name.as_str()),
+                };
+                if !config::parse_assistants(source.trim_start_matches('\u{feff}'))?.iter()
+                    .any(|a| a.stable_id() == self.assistant.stable_id() && a.enabled) {
+                    return Err("助手已变更，请重新打开后设置默认模型".into());
+                }
+                let next = edit::set_entry(&source, table, identity, id, &[(key, value)])?;
+                config::parse_assistants(&next)?;
+                next
+            } else {
+                let next = edit::set_setting(&source, table, key, value)?;
+                config::parse_settings(&next)?;
+                next
+            };
+            publish_config(&dir, name, &source, next)?;
+            Ok(label)
+        })();
         match outcome {
             Ok(label) => {
                 match (purpose, scope) {
@@ -2111,7 +2259,7 @@ impl ChatView {
                     Purpose::Images => config::parse_image_providers(&next).map(|_| ()),
                     Purpose::Speech => Ok(()),
                 }?;
-                std::fs::write(&path, next).map_err(|e| e.to_string())?;
+                publish_config(&dir, file, &source, next)?;
                 Ok(added)
             });
         if let Err(reason) = outcome {
@@ -2131,7 +2279,7 @@ impl ChatView {
             .route
             .as_ref()
             .ok()
-            .and_then(|route| self.catalog.lookup(&route.model));
+            .and_then(|route| route.model_info(&self.catalog));
         match info {
             Some(info) => (info.levels(), info.switch_only()),
             None => (
@@ -2185,7 +2333,7 @@ impl ChatView {
                 let (levels, switch_only) = self.reasoning_levels();
                 let chosen = self
                     .reasoning
-                    .map(|level| catalog::nearest(&levels, level).unwrap_or(level));
+                    .map(|level| self.route.as_ref().map_or(level, |r| r.display_level(level, &levels)));
                 let options = std::iter::once(None).chain(levels.into_iter().map(Some));
                 let rows = options
                     .enumerate()
@@ -2217,17 +2365,17 @@ impl ChatView {
             Sheet::Image(parameter) => {
                 let spec = self.image_spec()?;
                 let chosen = self.image_options.get(parameter);
-                let rows = parameter.choices(spec).into_iter().enumerate().map(
+                let rows = parameter.choices(&spec).into_iter().enumerate().map(
                     |(index, (value, label))| {
                         option_row(
                             ("image-option", index),
                             palette,
-                            Some(value) == chosen,
+                            Some(value.as_str()) == chosen,
                             label,
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
-                                this.image_options.set(parameter, value);
+                                this.image_options.set(parameter, value.clone());
                                 this.close_sheet(window, cx);
                             },
                         ))
@@ -2285,10 +2433,9 @@ impl ChatView {
             }
             sheet @ (Sheet::Speed | Sheet::Stability | Sheet::Style) => {
                 let chosen = self.speech_parameter(sheet);
-                let api = self
-                    .direct_speech_route()
-                    .map_or(SpeechApi::Elevenlabs, |(provider, _)| provider.api);
-                let rows = speech_choices(sheet, api).iter().copied().enumerate().map(
+                let (provider, _) = self.direct_speech_route()?;
+                let features = voice_features(provider.api, provider.plugin.as_deref());
+                let rows = speech_choices(sheet, features).into_iter().enumerate().map(
                     |(index, (value, label))| {
                         option_row(("speech-option", index), palette, value == chosen, label)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2423,7 +2570,8 @@ impl ChatView {
     fn stop_playing(&mut self) {
         self.speaking = None;
         self.speak_generation += 1;
-        speech::silence();
+        if let Some(id) = self.playback.take() { id.stop(); }
+        if let Some(abort) = self.reading.take() { abort.abort(); }
     }
 
     fn playback_timer(&mut self, duration: Duration, cx: &mut Context<Self>) {
@@ -2443,7 +2591,7 @@ impl ChatView {
                 .await;
             let _ = this.update(cx, |this, _| {
                 if this.speak_generation == generation {
-                    speech::silence();
+                    if let Some(id) = this.playback.take() { id.stop(); }
                 }
             });
         })
@@ -2463,7 +2611,9 @@ impl ChatView {
             self.stop_playing();
             self.speaking = Some(target);
             let generation = self.speak_generation;
-            let rx = speech::play_saved_async(path);
+            let id = speech::PlaybackId::new();
+            self.playback = Some(id);
+            let rx = speech::play_saved_owned(id, path);
             cx.spawn(async move |this, cx| {
                 let Ok(result) = rx.recv().await else { return };
                 let _ = this.update(cx, |this, cx| {
@@ -2474,6 +2624,7 @@ impl ChatView {
                         Ok(()) => this.playback_timer(duration, cx),
                         Err(reason) => {
                             this.speaking = None;
+                            this.retry_playback = Some(index);
                             this.error = Some(reason);
                         }
                     }
@@ -2488,8 +2639,8 @@ impl ChatView {
     /// Synthesis runs off the UI thread; stopping discards any late playback.
     fn speak(&mut self, index: usize, save: bool, cx: &mut Context<Self>) {
         let target = Playing::Reply(index);
-        if save && self.saving_speech == Some(index) {
-            return;
+        if save && (self.saving_speech.is_some() || self.pending_save()) {
+            return self.show_notice("上一段音频还在保存", cx);
         }
         if !save && self.speaking == Some(target) {
             self.stop_playing();
@@ -2498,6 +2649,9 @@ impl ChatView {
         let Some((provider, model)) = self.tts.clone() else {
             return;
         };
+        if let Err(reason) = crate::privacy::check(&provider.base_url) {
+            return self.show_notice(&reason,cx);
+        }
         let Some(text) = self
             .messages
             .get(index)
@@ -2513,16 +2667,24 @@ impl ChatView {
         } else {
             self.stop_playing();
             self.speaking = Some(target);
-            if provider.api == SpeechApi::Elevenlabs {
+            if voice_features(provider.api, provider.plugin.as_deref()).formats {
                 options.output_format = "pcm_24000".into();
             }
         }
         let generation = self.speak_generation;
+        let operation = self.messages[index].receipt.operation;
+        let origin = self.archive.id();
+        let abort = Abort::new();
+        if !save { self.reading = Some(abort.clone()); }
+        let session = self.archive.id();
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            let result = speech::tts(&provider, &model, &text, &options).and_then(|clip| {
+            let result = speech::tts_with_abort(&provider, &model, &text, &options, &abort, &session).and_then(|clip| {
                 if save {
-                    speech::save(&speech::folder(), &clip.bytes, clip.ext).map(Reading::Saved)
+                    Ok(match speech::save(&speech::folder(), &clip.bytes, clip.ext) {
+                        Ok(path) => Reading::Saved(path),
+                        Err(reason) => Reading::Unsaved(clip, reason),
+                    })
                 } else {
                     speech::wav_duration(&clip.bytes)
                         .map(|duration| Reading::Wav(clip.bytes, duration))
@@ -2536,12 +2698,23 @@ impl ChatView {
                 if save && this.saving_speech == Some(index) {
                     this.saving_speech = None;
                 }
+                if origin != this.archive.id()
+                    || this.messages.get(index).is_none_or(|m| m.receipt.operation != operation)
+                { return cx.notify(); }
                 if !save && this.speak_generation != generation {
                     return;
                 }
                 match result {
                     Ok(Reading::Saved(path)) => win::shell_select(&path),
-                    Ok(Reading::Wav(bytes, duration)) => match speech::play(bytes) {
+                    Ok(Reading::Unsaved(clip, reason)) => {
+                        this.unsaved_audio = Some(clip);
+                        this.error = Some(reason);
+                    }
+                    Ok(Reading::Wav(bytes, duration)) => match {
+                        let id = speech::PlaybackId::new();
+                        this.playback = Some(id);
+                        speech::play_owned(id, bytes)
+                    } {
                         Ok(()) => this.playback_timer(duration, cx),
                         Err(reason) => {
                             this.speaking = None;
@@ -2549,6 +2722,7 @@ impl ChatView {
                         }
                     },
                     Err(reason) => {
+                        this.retry_speech = Some((index, save));
                         this.error = Some(reason);
                         if !save {
                             this.speaking = None;
@@ -2562,13 +2736,6 @@ impl ChatView {
         cx.notify();
     }
 
-    fn cancel_recording(&mut self, cx: &mut Context<Self>) {
-        if let Some(recorder) = self.recorder.take() {
-            let _ = recorder.stop();
-            cx.notify();
-        }
-    }
-
     /// The microphone: click to record, click again to send it to the ears.
     fn dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.transcribing {
@@ -2577,6 +2744,9 @@ impl ChatView {
         if self.recorder.is_some() {
             self.finish_recording(window, cx);
             return;
+        }
+        if let Some((provider, _)) = &self.asr && let Err(reason) = crate::privacy::check(&provider.base_url) {
+            return self.show_notice(&reason,cx);
         }
         match speech::record() {
             Ok(recorder) => {
@@ -2601,7 +2771,7 @@ impl ChatView {
     }
 
     /// Send the recording to the speech-to-text model, then type it in.
-    fn finish_recording(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn finish_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(recorder) = self.recorder.take() else {
             return;
         };
@@ -2610,19 +2780,32 @@ impl ChatView {
             return;
         };
         self.transcribing = true;
+        self.dictation_id += 1;
+        let id = self.dictation_id;
+        let revision = self.draft_revision;
+        let abort = Abort::new();
+        self.transcription = Some(abort.clone());
+        let session = self.archive.id();
         let (tx, rx) = async_channel::unbounded();
         std::thread::spawn(move || {
-            let _ = tx.send_blocking(speech::stt(&route.0, &route.1, &audio));
+            let _ = tx.send_blocking(speech::stt_with_abort(&route.0, &route.1, &audio, &abort, &session));
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let Ok(result) = rx.recv().await else { return };
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.dictation_id != id { return; }
                 this.transcribing = false;
+                this.transcription = None;
                 match result {
-                    Ok(text) => {
-                        let text = text.trim().to_string();
+                    Ok(transcript) => {
+                        if let Some(warning) = transcript.warning { this.error = Some(warning); }
+                        let text = transcript.text.trim().to_string();
                         if !text.is_empty() {
-                            this.dictated = Some(text);
+                            if this.draft_revision == revision {
+                                this.insert_dictation(text, window, cx);
+                            } else {
+                                this.delayed_dictation = Some(text);
+                            }
                         }
                     }
                     Err(reason) => this.error = Some(reason),
@@ -2687,6 +2870,15 @@ impl ChatView {
                     .on_click(cx.listener(|this, _, window, cx| this.clear_context(window, cx))),
                 )
             })
+            .child(media_button("toggle-topmost", if self.topmost { "已置顶" } else { "置顶" }, palette)
+                .occlude()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let above = if this.topmost { HWND_NOTOPMOST } else { HWND_TOPMOST };
+                    if unsafe { SetWindowPos(HWND(this.hwnd as _), above, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE) }.is_ok() {
+                        this.topmost = !this.topmost;
+                        cx.notify();
+                    }
+                })))
             .when(self.assistant.window.close_on_blur, |row| {
                 row.child(
                     icon_button("pin", pin, pin_color, palette.selected)
@@ -2710,7 +2902,7 @@ impl ChatView {
             .child(
                 icon_button("close", "icons/x.svg", palette.muted, palette.selected)
                     .occlude()
-                    .on_click(|_, window, _| window.remove_window()),
+                    .on_click(cx.listener(|this, _, window, cx| this.ask_close(window, cx))),
             )
     }
 
@@ -2726,7 +2918,7 @@ impl ChatView {
                 .items_center()
                 .cursor_pointer()
                 .text_size(px(12.0))
-                .when(primary, |b| b.bg(palette.accent).text_color(rgb(0xFFFFFF)))
+                .when(primary, |b| b.bg(palette.primary).text_color(palette.primary_ink))
                 .when(!primary, |b| {
                     b.text_color(palette.muted)
                         .border_1()
@@ -2878,6 +3070,7 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap(px(2.0))
+                .children(self.quote_action(index, message, cx))
                 .when(can_copy, |row| {
                     row.child(
                         icon_button(
@@ -2937,6 +3130,10 @@ impl ChatView {
             .gap(px(6.0))
             .children(media_block)
             .children(text_bubble)
+            .children((message.receipt.operation > 0 && !self.busy() && message.receipt.status != Status::Complete)
+                .then(|| div().text_size(px(11.5)).text_color(palette.muted)
+                    .child(format!("{} · {}", message.receipt.model, message.receipt.status.label()))))
+            .children((!message.receipt.instruction.is_empty()).then(|| div().text_color(palette.muted).child(message.receipt.instruction.clone())))
             .children(actions)
     }
 
@@ -2968,7 +3165,7 @@ impl ChatView {
                 message
                     .view
                     .as_ref()
-                    .map(|view| TextView::new(view).selectable(true)),
+                    .map(answer_view),
             );
         }
         if !message.shots.is_empty() {
@@ -3067,6 +3264,7 @@ impl ChatView {
                         .on_click(cx.listener(move |this, _, _, cx| this.copy(index, cx))),
                     )
                 })
+                .children(self.quote_action(index, message, cx))
                 .when(can_speak, |row| {
                     row.child(
                         icon_button(
@@ -3211,13 +3409,16 @@ impl ChatView {
                 None => state.call.name.replace("__", " · "),
             };
             let (status, color) = match state.status {
-                CallStatus::Pending | CallStatus::Waiting => ("等你确认", palette.accent),
+                CallStatus::Pending => ("排队中", palette.muted),
+                CallStatus::Waiting => ("等你确认", palette.accent),
+                CallStatus::Review => ("结果待确认", palette.accent),
                 CallStatus::Running => ("运行中", palette.muted),
                 CallStatus::Done => ("完成", palette.faint),
                 CallStatus::Failed => ("失败", palette.accent),
                 CallStatus::Denied => ("没有运行", palette.faint),
+                CallStatus::Unknown => ("外部结果未知", palette.accent),
             };
-            let open = state.open || state.status == CallStatus::Waiting;
+            let open = state.open || matches!(state.status, CallStatus::Waiting | CallStatus::Review);
             let header = div()
                 .id(("call", index * 131 + n))
                 .flex()
@@ -3274,12 +3475,6 @@ impl ChatView {
                     .text_color(palette.muted)
                     .child(text)
             };
-            let written = serde_json::from_str::<serde_json::Value>(&state.call.arguments)
-                .ok()
-                .and_then(|value| serde_json::to_string_pretty(&value).ok())
-                .unwrap_or_else(|| state.call.arguments.clone());
-            let shown: String = state.result.chars().take(1500).collect();
-            let more = state.result.chars().count() > 1500;
             let choice = |id: usize, label: &'static str, primary: bool| {
                 div()
                     .id(("decide", (index * 131 + n) * 3 + id))
@@ -3291,7 +3486,7 @@ impl ChatView {
                     .cursor_pointer()
                     .text_size(px(12.0))
                     .when(primary, |button| {
-                        button.bg(palette.accent).text_color(rgb(0xFFFFFF))
+                        button.bg(palette.primary).text_color(palette.primary_ink)
                     })
                     .when(!primary, |button| {
                         button
@@ -3305,16 +3500,37 @@ impl ChatView {
             let asking = (state.status == CallStatus::Waiting).then(|| {
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(6.0))
+                    .child(div().w_full().child(format!("允许执行，将结果交给 {}。超过 {RESULT_PREVIEW} 字先预览", message.receipt.model)))
                     .child(choice(0, "允许", true).on_click(
                         cx.listener(move |this, _, _, cx| this.decide(index, n, true, false, cx)),
                     ))
-                    .child(choice(1, "这次对话都允许", false).on_click(
+                    .child(choice(1, "本段沿用相同工具和参数", false).on_click(
                         cx.listener(move |this, _, _, cx| this.decide(index, n, true, true, cx)),
                     ))
                     .child(choice(2, "拒绝", false).on_click(
                         cx.listener(move |this, _, _, cx| this.decide(index, n, false, false, cx)),
                     ))
+            });
+            let review = state.review.as_ref().map(|text| {
+                let generation = self.generation;
+                let count = text.chars().count();
+                let excerpt = if state.open { text.clone() } else { text.chars().take(RESULT_PREVIEW).collect() };
+                div().flex().flex_col().gap(px(6.0))
+                    .child(format!("{} · 待发送 {count} 字，点击标题{}",
+                        message.receipt.model, if state.open { "收起" } else { "展开全部" }))
+                    .child(div().id(("review-result", index * 131 + n)).max_h(px(160.0)).overflow_y_scroll().child(block(excerpt)))
+                    .child(div().flex().flex_wrap().gap(px(5.0))
+                        .child(choice(0, "仅发前 1500 字", true).on_click(cx.listener(move |this, _, _, cx| {
+                            this.review_result(generation,index,n,RESULT_PREVIEW,cx)
+                        })))
+                        .child(choice(1, "发送全部保留结果", false).on_click(cx.listener(move |this, _, _, cx| {
+                            this.review_result(generation,index,n,MAX_RESULT,cx)
+                        })))
+                        .child(choice(2, "不发结果", false).on_click(cx.listener(move |this, _, _, cx| {
+                            this.review_result(generation,index,n,0,cx)
+                        }))))
             });
             div()
                 .w_full()
@@ -3332,11 +3548,15 @@ impl ChatView {
                 .gap(px(6.0))
                 .child(header)
                 .when(open, |card| {
-                    card.child(block(written)).when(!shown.is_empty(), |card| {
-                        card.child(block(if more { format!("{shown}…") } else { shown }))
+                    let written = serde_json::from_str::<serde_json::Value>(&state.call.arguments)
+                        .ok().and_then(|v| serde_json::to_string_pretty(&v).ok())
+                        .unwrap_or_else(|| state.call.arguments.clone());
+                    card.child(block(written)).when(!state.result.is_empty(), |card| {
+                        card.child(block(state.result.clone()))
                     })
                 })
                 .children(asking)
+                .children(review)
         });
         div()
             .w_full()
@@ -3346,6 +3566,7 @@ impl ChatView {
             .children(thoughts)
             .child(body)
             .children(calls)
+            .children(self.receipt_row(index, message, streaming, cx))
             .children(actions)
     }
 
@@ -3413,7 +3634,7 @@ impl ChatView {
     }
 
     fn attachments(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.attachments.is_empty() || !self.can_attach() {
+        if self.attachments.is_empty() {
             return None;
         }
         let palette = self.palette;
@@ -3521,10 +3742,10 @@ impl ChatView {
                     continue;
                 };
                 let label = parameter
-                    .choices(spec)
+                    .choices(&spec)
                     .into_iter()
                     .find(|(wire, _)| *wire == value)
-                    .map_or(value, |(_, label)| label);
+                    .map_or_else(|| value.to_string(), |(_, label)| label);
                 let (id, name) = parameter.label();
                 let sheet = Sheet::Image(parameter);
                 row =
@@ -3542,9 +3763,9 @@ impl ChatView {
                     );
             }
         } else if let Some((provider, _)) = self.direct_speech_route() {
-            let elevenlabs = provider.api == SpeechApi::Elevenlabs;
+            let features = voice_features(provider.api, provider.plugin.as_deref());
             let voice = self.voice_label();
-            if elevenlabs {
+            if features.directory {
                 row = row.child(
                     chip(
                         "voice-chip",
@@ -3574,11 +3795,11 @@ impl ChatView {
                 (Sheet::Stability, "stability-chip", "稳定度"),
                 (Sheet::Style, "style-chip", "表现力"),
             ] {
-                if !elevenlabs && sheet != Sheet::Speed {
+                if (!features.custom_voice && sheet != Sheet::Speed) || (sheet == Sheet::Speed && features.speed[1] <= 0.0) {
                     continue;
                 }
                 let value = self.speech_parameter(sheet);
-                let label = speech_choices(sheet, provider.api)
+                let label = speech_choices(sheet, features)
                     .iter()
                     .find(|(choice, _)| *choice == value)
                     .map_or_else(|| format!("{value:.2}"), |(_, label)| (*label).to_string());
@@ -3610,9 +3831,8 @@ impl ChatView {
             .asr
             .is_some()
             .then(|| self.recorder.is_some() || self.transcribing);
-        let ready = !self.input.read(cx).value().trim().is_empty()
-            || (matches!(self.mode, Mode::Chat) && !self.attachments.is_empty())
-            || self.messages.last().is_some_and(|m| m.role == Role::User);
+        let ready = self.ready(cx);
+        let generation = self.generation;
         let send = div()
             .id("send")
             .size(px(30.0))
@@ -3622,10 +3842,11 @@ impl ChatView {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.busy() {
+            .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                if this.generation != generation || event.click_count() > 1 { return; }
+                if streaming && this.busy() {
                     this.stop(cx)
-                } else {
+                } else if ready && !streaming && !this.busy() {
                     this.submit(window, cx)
                 }
             }));
@@ -3634,7 +3855,7 @@ impl ChatView {
                 .child(div().size(px(10.0)).rounded(px(2.5)).bg(palette.surface))
         } else {
             let (fill, arrow) = if ready {
-                (palette.accent, rgb(0xFFFFFF))
+                (palette.primary, palette.primary_ink)
             } else {
                 (palette.hairline, palette.faint)
             };
@@ -3653,7 +3874,7 @@ impl ChatView {
         let (levels, switch_only) = self.reasoning_levels();
         let fitted = self
             .reasoning
-            .map(|level| catalog::nearest(&levels, level).unwrap_or(level));
+            .map(|level| self.route.as_ref().map_or(level, |r| r.display_level(level, &levels)));
         let reasoning = reasoning_label(fitted, switch_only);
         let chips = div()
             .flex_1()
@@ -3773,93 +3994,38 @@ impl ChatView {
 
 impl Drop for ChatView {
     fn drop(&mut self) {
-        if let Some(abort) = self.abort.take() {
-            abort.abort();
-            // What arrived before the window closed is kept, as with a stop.
+        self.release_quick();
+        if self.run.is_some() {
+            if let Some(abort) = self.abort.take() { abort.abort(); }
+            self.interrupt_calls();
             self.drop_empty_reply();
-            self.remember();
+            self.finish(Status::Stopped);
         }
-        if let Some(recorder) = self.recorder.take() {
-            let _ = recorder.stop();
-        }
-        if self.speaking.is_some() {
-            speech::silence();
-        }
+        self.cancel_dictation();
+        self.stop_playing();
     }
 }
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette;
-        if let Some(text) = self.dictated.take() {
-            self.input.update(cx, |input, cx| {
-                let mut value = input.value().to_string();
-                value.push_str(&text);
-                input.set_value(value, window, cx);
-            });
-        }
         let vp = window.viewport_size();
         let viewport = (f32::from(vp.width), f32::from(vp.height));
-        let last = self.messages.len().saturating_sub(1);
-        let rows: Vec<_> = self
-            .messages
-            .iter()
-            .enumerate()
-            .map(|(index, message)| match message.role {
-                Role::User => self.user_row(index, message, viewport.0, cx).into_any_element(),
-                Role::Assistant => self
-                    .reply_row(index, message, index == last, viewport.0, cx)
-                    .into_any_element(),
-            })
-            .collect();
-        let error = self.error.clone().map(|reason| {
-            div()
-                .px(px(13.0))
-                .py(px(10.0))
-                .rounded(px(12.0))
-                .bg(palette.accent_wash)
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(div().flex_1().min_w(px(0.0)).child(reason))
-                .child(
-                    div()
-                        .id("retry-error")
-                        .flex_none()
-                        .px(px(10.0))
-                        .py(px(4.0))
-                        .rounded(px(8.0))
-                        .cursor_pointer()
-                        .text_color(palette.accent)
-                        .font_weight(FontWeight::MEDIUM)
-                        .hover(move |style| style.bg(palette.selected))
-                        .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
-                        .child("重试"),
-                )
+        if self.quick { return self.quick_result(viewport.0, cx).into_any_element(); }
+        let count = self.messages.len();
+        let previous = self.scroll.item_count();
+        if count != previous {
+            self.scroll.splice(previous.min(count)..previous, count.saturating_sub(previous));
+        }
+        let rows = cx.processor(move |this: &mut Self, index: usize, _, cx| {
+            let Some(message) = this.messages.get(index) else { return div().into_any_element() };
+            let row = match message.role {
+                Role::User => this.user_row(index, message, viewport.0, cx).into_any_element(),
+                Role::Assistant => this.reply_row(index, message, index + 1 == count, viewport.0, cx).into_any_element(),
+            };
+            div().w_full().px(px(20.0)).py(px(8.0)).child(row).into_any_element()
         });
-        let list = div()
-            .id("messages")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, _| {
-                // Scrolling back stops the view from following the reply;
-                // returning to the end resumes it.
-                if event.delta.pixel_delta(px(20.0)).y > px(0.0) {
-                    this.follow = false;
-                } else if this.scroll.offset().y <= px(48.0) - this.scroll.max_offset().y {
-                    this.follow = true;
-                }
-            }))
-            .px(px(20.0))
-            .pt(px(4.0))
-            .pb(px(14.0))
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .children(rows)
-            .children(error);
+        let list = gpui_kit::list(self.scroll.clone(), rows).flex_1().min_h(px(0.0)).w_full();
         let lightbox = self.lightbox.as_ref().and_then(|lb| {
             imageview::render_lightbox(
                 lb,
@@ -3883,9 +4049,19 @@ impl Render for ChatView {
             .text_size(px(13.0))
             .child(self.header(cx))
             .child(list)
+            .children(self.recovery(cx))
+            .child(self.result_actions(cx))
             .child(self.composer(cx))
             .children(lightbox)
+            .into_any_element()
     }
+}
+
+fn publish_config(dir: &std::path::Path, name: &str, source: &str, mut next: String) -> Result<(), String> {
+    if source.starts_with('\u{feff}') && !next.starts_with('\u{feff}') {
+        next.insert(0, '\u{feff}');
+    }
+    edit::publish(dir, &[edit::Change { name, before: Some(source.as_bytes()), after: next.as_bytes() }])
 }
 
 fn icon_button(
@@ -4007,6 +4183,9 @@ fn sheet_row(id: impl Into<ElementId>, palette: Palette, picked: bool) -> Statef
 
 /// Three dots that take turns lighting up while the reply has not started.
 fn waiting_dots(palette: Palette) -> impl IntoElement {
+    if !theme::animations() {
+        return div().text_size(px(13.)).text_color(palette.muted).child("等待回答");
+    }
     div()
         .h(px(24.0))
         .flex()
@@ -4097,23 +4276,14 @@ fn build_picker_defaults(
     }
 }
 
-fn speech_choices(sheet: Sheet, api: SpeechApi) -> &'static [(f32, &'static str)] {
+fn speech_choices(sheet: Sheet, features: VoiceFeatures) -> Vec<(f32, &'static str)> {
     match sheet {
-        Sheet::Speed if api == SpeechApi::Elevenlabs => &[
-            (0.85, "0.85×"),
-            (1.0, "1.0×"),
-            (1.1, "1.1×"),
-            (1.2, "1.2×"),
-        ],
-        Sheet::Speed => &[
-            (0.85, "0.85×"),
-            (1.0, "1.0×"),
-            (1.15, "1.15×"),
-            (1.3, "1.3×"),
-        ],
-        Sheet::Stability => &[(0.3, "创意 0.3"), (0.5, "自然 0.5"), (0.8, "稳定 0.8")],
-        Sheet::Style => &[(0.0, "关 0.0"), (0.3, "轻 0.3"), (0.6, "强 0.6")],
-        _ => &[],
+        Sheet::Speed => [
+            (0.85, "0.85×"), (1.0, "1.0×"), (1.1, "1.1×"), (1.15, "1.15×"), (1.2, "1.2×"), (1.3, "1.3×")
+        ].into_iter().filter(|(v, _)| (features.speed[0]..=features.speed[1]).contains(v)).collect(),
+        Sheet::Stability => vec![(0.3, "创意 0.3"), (0.5, "自然 0.5"), (0.8, "稳定 0.8")],
+        Sheet::Style => vec![(0.0, "关 0.0"), (0.3, "轻 0.3"), (0.6, "强 0.6")],
+        _ => Vec::new(),
     }
 }
 
@@ -4132,12 +4302,12 @@ fn speech_route(
     Some((provider.clone(), reference.model))
 }
 
-fn voice_summary(voice: &str, api: SpeechApi, options: &speech::TtsOptions) -> String {
+fn voice_summary(voice: &str, features: VoiceFeatures, options: &speech::TtsOptions) -> String {
     let mut fields = vec![voice.to_string()];
-    if matches!(api, SpeechApi::Openai | SpeechApi::Elevenlabs) {
+    if features.speed[1] > 0.0 {
         fields.push(format!("语速 {}×", options.speed.unwrap_or(1.0)));
     }
-    if api == SpeechApi::Elevenlabs {
+    if features.custom_voice {
         for (label, value) in [
             ("稳定度", options.stability),
             ("相似度", options.similarity_boost),
@@ -4148,7 +4318,7 @@ fn voice_summary(voice: &str, api: SpeechApi, options: &speech::TtsOptions) -> S
             }
         }
     }
-    if api != SpeechApi::Openai && !options.language.is_empty() && options.language != "auto" {
+    if features.language && !options.language.is_empty() && options.language != "auto" {
         fields.push(options.language.clone());
     }
     fields.join(" · ")
@@ -4158,15 +4328,15 @@ fn voice_summary(voice: &str, api: SpeechApi, options: &speech::TtsOptions) -> S
 /// asked for.
 fn outgoing_turns(answered: &[Message]) -> Vec<Turn> {
     let mut turns: Vec<Turn> = Vec::new();
-    let is_media_reply = |message: &Message| {
-        message.role == Role::Assistant
-            && (message.audio.is_some() || !message.shots.is_empty())
-            && message.text.is_empty()
-    };
-    for (index, m) in answered.iter().enumerate() {
-        if is_media_reply(m)
-            || (m.role == Role::User
-                && answered.get(index + 1).is_some_and(is_media_reply))
+    let Some(latest) = answered.last() else { return turns };
+    if latest.receipt.purpose != Some(Purpose::Chat) { return turns; }
+    let start = answered.iter().rposition(|m| m.role == Role::User
+        && m.receipt.purpose == Some(Purpose::Chat) && m.receipt.new_material).unwrap_or(0);
+    for m in &answered[start..] {
+        if m.receipt.purpose != Some(Purpose::Chat) || m.receipt.excluded
+            || m.receipt.scope != latest.receipt.scope
+            || m.receipt.destination != latest.receipt.destination
+            || (m.receipt.operation != latest.receipt.operation && m.receipt.status != Status::Complete)
         {
             continue;
         }
@@ -4230,7 +4400,7 @@ fn first_turn(content: Content) -> (Turn, Vec<Option<MediaImage>>) {
         Content::Files(files) => {
             let list: Vec<String> = files
                 .iter()
-                .map(|path| path.display().to_string())
+                .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
                 .collect();
             (Turn::user(list.join("\n")), Vec::new())
         }
@@ -4287,6 +4457,9 @@ mod tests {
 
     fn message(role: Role, text: &str) -> Message {
         Message {
+            original: None,
+            receipt: Receipt { purpose: Some(Purpose::Chat), status: Status::Complete, ..Default::default() },
+            plan: None,
             role,
             text: text.into(),
             pictures: Vec::new(),
@@ -4301,6 +4474,88 @@ mod tests {
             thoughts_open: false,
             calls: Vec::new(),
         }
+    }
+
+    #[test]
+    fn removed_selection_releases_the_last_reference_to_original_media() {
+        let mut selected = message(Role::User, "");
+        let image = Arc::new(ReferenceImage { mime: "image/png".into(), bytes: vec![1, 2, 3] });
+        let witness = Arc::downgrade(&image);
+        selected.original = Some(Original { image: Some(image), document: None });
+        let mut entries = vec![selected];
+        let drafts = Default::default();
+        assert!(task::original_in(&entries, &drafts).is_some());
+        entries.remove(0);
+        assert!(task::original_in(&entries, &drafts).is_none());
+        assert!(witness.upgrade().is_none());
+    }
+
+    #[test]
+    fn tool_approval_scopes_use_canonical_objects_with_ordered_arrays() {
+        let a = canonical_arguments(r#"{"x":1,"n":{"a":1,"b":2}}"#).unwrap();
+        let b = canonical_arguments(r#"{"n":{"b":2,"a":1},"x": 1}"#).unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, canonical_arguments(r#"{"x":1,"n":{"a":2,"b":2}}"#).unwrap());
+        assert_ne!(canonical_arguments(r#"{"k":[1,2]}"#), canonical_arguments(r#"{"k":[2,1]}"#));
+        assert!(canonical_arguments("[").is_err());
+        assert!(canonical_arguments("null").is_err());
+    }
+
+    #[test]
+    fn a_deleted_media_card_does_not_change_permissions_on_the_prompt() {
+        let mut speech = message(Role::User, "only for speech");
+        speech.receipt.purpose = Some(Purpose::Speech);
+        let mut image = message(Role::User, "only for image");
+        image.receipt.purpose = Some(Purpose::Images);
+        let mut old = message(Role::Assistant, "tool result from A");
+        old.receipt.destination = "A".into();
+        let mut chat = message(Role::User, "only for B");
+        chat.receipt.destination = "B".into();
+        assert_eq!(outgoing_turns(&[speech, image, old, chat]), vec![Turn::user("only for B")]);
+    }
+
+    #[test]
+    fn revising_a_requirement_uses_only_the_material_in_this_scope() {
+        let mut old = message(Role::User, "old");
+        old.receipt.new_material = true;
+        let mut current = message(Role::User, "chosen material");
+        current.receipt.new_material = true;
+        current.receipt.scope = 5;
+        let mut followup = message(Role::User, "why?");
+        followup.receipt.scope = 5;
+        let mut log = vec![old, current, followup];
+        assert_eq!(revision::original_in_scope(&log, 5).unwrap().text, "chosen material");
+        log[1].receipt.excluded = true;
+        assert!(revision::original_in_scope(&log, 5).is_none());
+    }
+
+    #[test]
+    fn independent_materials_never_replay_the_previous_ones() {
+        let mut log = Vec::new();
+        for operation in 1..=10 {
+            let mut user = message(Role::User, &format!("item {operation}"));
+            user.receipt.new_material = true;
+            user.receipt.operation = operation;
+            log.push(user);
+            assert_eq!(outgoing_turns(&log), vec![Turn::user(format!("item {operation}"))]);
+            let mut reply = message(Role::Assistant, &format!("response {operation}"));
+            reply.receipt.operation = operation;
+            log.push(reply);
+        }
+        log.push(message(Role::User, "why?"));
+        assert_eq!(outgoing_turns(&log), vec![Turn::user("item 10"), Turn::assistant("response 10"), Turn::user("why?")]);
+    }
+
+    #[test]
+    fn incomplete_and_legacy_items_are_never_replayed() {
+        let mut old = message(Role::User, "private");
+        old.receipt = Receipt::default();
+        let mut partial = message(Role::Assistant, "incomplete");
+        partial.receipt.operation = 1;
+        partial.receipt.status = Status::Partial;
+        let mut current = message(Role::User, "new");
+        current.receipt.operation = 2;
+        assert_eq!(outgoing_turns(&[old, partial, current]), vec![Turn::user("new")]);
     }
 
     #[test]

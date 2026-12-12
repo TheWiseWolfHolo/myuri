@@ -1,0 +1,48 @@
+{
+  "controls": [
+    "thinkingLevel",
+    "medium",
+    "gemini-3.1-pro-preview"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": "https://replay.invalid/v1/models?pageSize=1000&pageToken=cursor%2B1",
+    "complete": true
+  },
+  "kind": "image",
+  "model": "gemini-2.5-flash-image",
+  "path": "/models/gemini-2.5-flash-image:generateContent",
+  "reply": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "thought": true,
+              "inlineData": {
+                "data": "QVZE"
+              }
+            },
+            {
+              "inlineData": {
+                "mimeType": "image/png",
+                "data": "QUJD"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "base64": "QUJD"
+}

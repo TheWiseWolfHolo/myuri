@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "id": "vertex",
+  "version": "1.0.0",
+  "discovery": {
+    "path": "/models?pageSize=1000",
+    "next": "/nextPageToken",
+    "cursor": "pageToken",
+    "authoritative": true
+  },
+  "name": "Vertex AI",
+  "examples": {
+    "chat": "gemini-2.5-flash",
+    "image": "gemini-2.5-flash-image"
+  },
+  "models": {
+    "gemini-2.5-flash": {
+      "budget": [
+        0,
+        24576
+      ],
+      "temperature": true,
+      "vision": true,
+      "tool_call": true,
+      "context": 1048576,
+      "output": 65536
+    },
+    "gemini-2.5-pro": {
+      "budget": [
+        128,
+        32768
+      ],
+      "temperature": true,
+      "vision": true,
+      "tool_call": true,
+      "context": 1048576,
+      "output": 65536
+    },
+    "gemini-3.1-pro-preview": {
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "temperature": true,
+      "vision": true,
+      "tool_call": true,
+      "context": 1048576,
+      "output": 65536
+    },
+    "gemini-3-flash-preview": {
+      "efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+      ],
+      "vision": true,
+      "temperature": true,
+      "tool_call": true,
+      "context": 1048576,
+      "output": 65536
+    }
+  },
+  "auth": "google_service",
+  "chat": "gemini",
+  "vertex": {
+    "root": "/projects/{project}/locations/{region}/publishers/google"
+  },
+  "image": {
+    "path": "/models/{model}:generateContent",
+    "body": {
+      "contents": "$parts",
+      "generationConfig.responseModalities": [
+        "IMAGE",
+        "TEXT"
+      ],
+      "generationConfig.imageConfig.imageSize": "$resolution_or_default",
+      "generationConfig.imageConfig.aspectRatio": "$aspect"
+    },
+    "inline": true,
+    "spec": {
+      "sizes": [
+        [
+          "auto",
+          "自动"
+        ],
+        [
+          "1:1",
+          "1:1"
+        ],
+        [
+          "16:9",
+          "16:9"
+        ],
+        [
+          "9:16",
+          "9:16"
+        ],
+        [
+          "4:3",
+          "4:3"
+        ],
+        [
+          "3:4",
+          "3:4"
+        ],
+        [
+          "3:2",
+          "3:2"
+        ],
+        [
+          "2:3",
+          "2:3"
+        ],
+        [
+          "21:9",
+          "21:9"
+        ]
+      ],
+      "default_size": "auto",
+      "resolutions": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "default_resolution": "1K",
+      "supports_edit": true
+    },
+    "variants": [
+      {
+        "contains": [
+          "gemini-2.5-flash-image",
+          "gemini-2.0-"
+        ],
+        "spec": {
+          "sizes": [
+            [
+              "auto",
+              "自动"
+            ],
+            [
+              "1:1",
+              "1:1"
+            ],
+            [
+              "16:9",
+              "16:9"
+            ],
+            [
+              "9:16",
+              "9:16"
+            ],
+            [
+              "4:3",
+              "4:3"
+            ],
+            [
+              "3:4",
+              "3:4"
+            ],
+            [
+              "3:2",
+              "3:2"
+            ],
+            [
+              "2:3",
+              "2:3"
+            ],
+            [
+              "21:9",
+              "21:9"
+            ]
+          ],
+          "default_size": "auto",
+          "supports_edit": true
+        },
+        "omit": [
+          "generationConfig.imageConfig.imageSize"
+        ]
+      }
+    ]
+  }
+}

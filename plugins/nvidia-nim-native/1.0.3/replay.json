@@ -1,0 +1,530 @@
+{
+  "kind": "chat",
+  "controls": [
+    "nvidia/nemotron-3-ultra-550b-a55b"
+  ],
+  "cases": [
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-super-120b-a12b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 8192
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 16384
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 8192
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 16384
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "none",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "minimal",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "low",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 2048
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "medium",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 8192
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "high",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_budget": 16384
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "xhigh",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "max",
+      "expected": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "nvidia/nemotron-nano-3-30b-a3b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

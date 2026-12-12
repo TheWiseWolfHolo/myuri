@@ -1,0 +1,476 @@
+{
+  "kind": "chat",
+  "controls": [
+    "deepseek-ai/DeepSeek-V4-Pro"
+  ],
+  "cases": [
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.8-27B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "moonshotai/Kimi-K3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "none"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "minimal"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "xhigh"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

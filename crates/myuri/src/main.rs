@@ -4,6 +4,9 @@ mod app;
 mod applog;
 mod autostart;
 mod brand;
+mod bridge;
+mod document;
+mod plugins;
 mod capture;
 mod chat;
 mod cli;
@@ -21,6 +24,7 @@ mod settings;
 mod net;
 mod panel;
 mod picker;
+mod privacy;
 mod secrets;
 mod shell;
 mod syncview;
@@ -50,7 +54,12 @@ pub fn config_dir() -> PathBuf {
 }
 
 fn main() {
+    plugins::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if bridge::is_bridge(&args) {
+        if let Err(reason)=bridge::run(&args){eprintln!("{reason}");std::process::exit(1);}
+        return;
+    }
     if let Some(code) = cli::dispatch(&args) {
         std::process::exit(code);
     }

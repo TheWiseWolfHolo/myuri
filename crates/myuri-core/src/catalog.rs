@@ -235,6 +235,13 @@ impl Catalog {
         }
     }
 
+    /// Complete normalized ID only. A relay prefix, price tag or stripped
+    /// suffix may provide a hint for display, never a hard capability limit.
+    pub fn lookup_direct(&self, model:&str) -> Option<&ModelInfo> {
+        if model.contains(['/', ':']) { return None; }
+        self.models.get(&normalize(model))
+    }
+
     /// What is known about a model, whatever the provider calls it. Relays add
     /// suffixes such as `-low` or `-nothinking`; those are peeled off one at
     /// a time until a known name is left.

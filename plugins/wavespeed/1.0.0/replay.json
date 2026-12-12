@@ -1,0 +1,43 @@
+{
+  "controls": [
+    "flux-1-dev",
+    "resolution",
+    "1k"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": null,
+    "complete": false
+  },
+  "kind": "image",
+  "model": "provider/painting",
+  "path": "/provider/painting",
+  "pending": {
+    "data": {
+      "id": "s7",
+      "status": "created"
+    }
+  },
+  "query": "/predictions/s7/result",
+  "reply": {
+    "data": {
+      "status": "completed",
+      "outputs": [
+        {
+          "b64_json": "QUJD"
+        }
+      ]
+    }
+  },
+  "base64": "QUJD"
+}

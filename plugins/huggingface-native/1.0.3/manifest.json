@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "id": "huggingface-native",
+  "version": "1.0.3",
+  "name": "HuggingFace Router Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "deepseek-ai/DeepSeek-V4-Pro": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    },
+    "deepseek-ai/DeepSeek-R1": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    },
+    "Qwen/Qwen3.8-27B": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    },
+    "moonshotai/Kimi-K3": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    },
+    "zai-org/GLM-5.3": {
+      "efforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "minimal"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        },
+        "xhigh": {
+          "reasoning_effort": "xhigh"
+        },
+        "max": {
+          "reasoning_effort": "xhigh"
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "deepseek-ai/DeepSeek-V4-Pro"
+  }
+}

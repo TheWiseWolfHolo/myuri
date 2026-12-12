@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "sarvam-native",
+  "version": "1.0.3",
+  "name": "Sarvam Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "sarvam-105b": {
+      "efforts": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "reasoning_effort": null,
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "max_tokens": 16384
+        },
+        "medium": {
+          "reasoning_effort": "medium",
+          "max_tokens": 16384
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "reasoning_effort": "high",
+          "max_tokens": 16384
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    },
+    "sarvam-105b-conversations": {
+      "efforts": [],
+      "by_effort": {
+        "default": {
+          "max_tokens": 16384
+        },
+        "none": {
+          "max_tokens": 16384
+        },
+        "minimal": {
+          "max_tokens": 16384
+        },
+        "low": {
+          "max_tokens": 16384
+        },
+        "medium": {
+          "max_tokens": 16384
+        },
+        "high": {
+          "max_tokens": 16384
+        },
+        "xhigh": {
+          "max_tokens": 16384
+        },
+        "max": {
+          "max_tokens": 16384
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "sarvam-105b"
+  }
+}

@@ -1,0 +1,710 @@
+{
+  "kind": "chat",
+  "controls": [
+    "deepseek-ai/DeepSeek-V4-Pro"
+  ],
+  "cases": [
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.2",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V3.1",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-397B-A17B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-122B-A10B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-35B-A3B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3.5-27B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "none",
+      "expected": {
+        "enable_thinking": false
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "minimal",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "low",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "medium",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "high",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "xhigh",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "max",
+      "expected": {
+        "enable_thinking": true
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73
+      }
+    },
+    {
+      "model": "Qwen/Qwen3-235B-A22B",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2
+      }
+    }
+  ]
+}

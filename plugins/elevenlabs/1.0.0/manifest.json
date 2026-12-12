@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "elevenlabs",
+  "version": "1.0.0",
+  "name": "ElevenLabs",
+  "examples": {
+    "tts": "eleven_multilingual_v2",
+    "asr": "scribe_v1"
+  },
+  "auth": "voice_key",
+  "speech": {
+    "tts": "/text-to-speech/{voice}?output_format={format}",
+    "voice": "21m00Tcm4TlvDq8ikWAM",
+    "speed": [
+      0.7,
+      1.2
+    ],
+    "language": true,
+    "custom_voice": true,
+    "formats": true,
+    "default_format": "pcm_24000",
+    "body": {
+      "text": "$text",
+      "model_id": "$model",
+      "voice_settings.stability": "$stability",
+      "voice_settings.similarity_boost": "$similarity",
+      "voice_settings.style": "$style",
+      "voice_settings.speed": "$speed",
+      "language_code": "$language"
+    },
+    "upload": "/speech-to-text",
+    "file": "file",
+    "fields": {
+      "model_id": "$model"
+    },
+    "transcript": [
+      "text",
+      "transcript"
+    ],
+    "voices": {
+      "path": "/voices",
+      "list": "voices",
+      "id": "voice_id"
+    },
+    "models": {
+      "path": "/models",
+      "list": "",
+      "id": "model_id",
+      "enabled": "can_do_text_to_speech"
+    }
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "id": "poolside-native",
+  "version": "1.0.5",
+  "name": "Poolside Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "poolside/laguna-s-2.1": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "poolside/laguna-xs-2.1": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    },
+    "poolside/laguna-m.1": {
+      "efforts": [
+        "none",
+        "medium"
+      ],
+      "by_effort": {
+        "default": {},
+        "none": {
+          "chat_template_kwargs.enable_thinking": false
+        },
+        "minimal": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "low": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "medium": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "high": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "xhigh": {
+          "chat_template_kwargs.enable_thinking": true
+        },
+        "max": {
+          "chat_template_kwargs.enable_thinking": true
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "poolside/laguna-s-2.1"
+  }
+}

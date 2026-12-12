@@ -2,19 +2,20 @@
 //! open one on the right. Used by the assistant window and by the assistant
 //! form in settings.
 
-use std::cell::Cell;
+use gpui_kit::ClipboardItem;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use gpui_kit::UniformListScrollHandle;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext, Context, Div, ElementId, Entity,
-    EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, ScrollHandle,
-    ScrollStrategy, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    px, svg, uniform_list,
+    AnyElement, AnyWindowHandle, App, AppContext, Context, Div, ElementId, Entity, EventEmitter, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, ScrollHandle, ScrollStrategy, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px, svg, uniform_list,
 };
-use gpui_kit::UniformListScrollHandle;
 
 use myuri_core::catalog::{Catalog, Kind};
 use myuri_core::config::{ImageProvider, ModelRef, Provider, Purpose, SpeechProvider};
@@ -40,9 +41,8 @@ pub struct PickerDefaults {
 
 impl PickerDefaults {
     fn is_row_default(&self, purpose: Purpose, provider: &str, model: &str) -> bool {
-        let matches = |reference: Option<&ModelRef>| {
-            reference.is_some_and(|m| m.provider == provider && m.model == model)
-        };
+        let matches =
+            |reference: Option<&ModelRef>| reference.is_some_and(|m| m.provider == provider && m.model == model);
         match purpose {
             Purpose::Chat => matches(self.chat_assistant.as_ref()) || matches(self.chat_global.as_ref()),
             Purpose::Images => matches(self.image.as_ref()),
@@ -79,12 +79,17 @@ struct Listed {
     reasoning: bool,
     tool_call: bool,
     context: Option<String>,
+    approximate: bool,
+    pdf: bool,
+    details: String,
 }
 
 struct ListedProvider {
+    local: bool,
     id: String,
     name: String,
     group: String,
+    search_key: String,
     base_url: String,
     icon: String,
     models: Vec<Listed>,
@@ -116,14 +121,23 @@ impl Listing {
 }
 
 /// A column entry: the favorites, or one provider.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Shelf {
     Favorites,
     /// Index into the providers.
     Provider(usize),
 }
 
+type ModelRows = Arc<[(usize, usize)]>;
+#[derive(Default)]
+struct Filtered {
+    terms: Vec<String>,
+    rows: HashMap<Shelf, ModelRows>,
+}
+
 pub struct ModelPicker {
+    local_only: bool,
+    filtered: RefCell<Filtered>,
     chat: Listing,
     images: Listing,
     speech: Listing,
@@ -133,6 +147,8 @@ pub struct ModelPicker {
     current: Option<(Purpose, ModelRef)>,
     defaults: PickerDefaults,
     notice: Option<String>,
+    loading_icons: bool,
+    approve_icons: Option<(String, String, String)>,
     /// The shelf whose models are listed.
     shelf: Shelf,
     shelves_scroll: ScrollHandle,
@@ -149,10 +165,59 @@ pub struct ModelPicker {
     _subscriptions: Vec<Subscription>,
 }
 
-fn listed(name: String, catalog: &Catalog) -> Listed {
-    let info = catalog.lookup(&name);
+fn listed(name: String, catalog: &Catalog, plugin: Option<&myuri_core::plugins::Adapter>) -> Listed {
+    let upstream = plugin
+        .and_then(|p| p.models.get(&name))
+        .and_then(|rule| rule.alias.as_deref())
+        .unwrap_or(&name);
+    let base = catalog.lookup_direct(upstream);
+    let adapted = plugin
+        .filter(|p| p.models.contains_key(&name))
+        .and_then(|p| p.model_info(&name, base));
+    let direct = adapted.as_ref().or(base);
+    let info = direct.or_else(|| catalog.lookup(upstream));
+    let approximate = direct.is_none() && info.is_some();
+    let mut labels = Vec::new();
+    if upstream != name {
+        labels.push(format!("实际型号 {upstream}"));
+    }
+    if let Some(i) = info {
+        labels.push(if adapted.is_some() {
+            "适配声明与目录记录".to_string()
+        } else if approximate {
+            "相近型号，仅供参考".to_string()
+        } else {
+            "目录记录，实际以渠道为准".to_string()
+        });
+        if i.vision {
+            labels.push("视觉".into());
+        }
+        if i.reasoning {
+            labels.push("思考".into());
+        }
+        if i.tool_call {
+            labels.push("工具".into());
+        }
+        if i.pdf {
+            labels.push("模型支持 PDF".into());
+        }
+        if let Some(context) = i.context_label() {
+            labels.push(format!("上下文 {context}"));
+        }
+        if let Some(output) = i.output {
+            labels.push(format!("最大输出 {output}"));
+        }
+        if !approximate && let (Some(input), Some(output)) = (i.cost_in, i.cost_out) {
+            labels.push(format!("目录参考价 · 每百万词元输入 {input} 美元，输出 {output} 美元"));
+        }
+    } else {
+        labels.push("目录暂无能力记录".to_string());
+    }
     Listed {
         lower: name.to_lowercase(),
+        approximate,
+        pdf: info.is_some_and(|i| i.pdf),
+        details: labels.join(" · "),
         vision: info.is_some_and(|info| info.vision),
         reasoning: info.is_some_and(|info| info.reasoning),
         tool_call: info.is_some_and(|info| info.tool_call),
@@ -175,50 +240,91 @@ impl ModelPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索模型"));
-        let to_row = |name| listed(name, &catalog);
-        let chat = providers.into_iter().filter(|provider| provider.enabled).map(|provider| ListedProvider {
-            id: provider.id,
-            name: provider.name,
-            group: provider.group,
-            base_url: provider.base_url,
-            icon: provider.icon,
-            models: provider.models.into_iter()
-                .filter(|name| catalog.lookup(name).is_none_or(|info| info.kind == Kind::Chat))
-                .map(to_row)
-                .collect(),
-        }).collect();
-        let images = image_providers.into_iter().filter(|provider| provider.enabled).map(|provider| ListedProvider {
-            id: provider.id,
-            name: provider.name,
-            group: provider.group,
-            base_url: provider.base_url,
-            icon: provider.icon,
-            models: provider.models.into_iter().map(to_row).collect(),
-        }).collect();
-        let speech = speech_providers.into_iter().filter(|provider| provider.enabled).map(|provider| ListedProvider {
-            id: provider.id,
-            name: provider.name,
-            group: provider.group,
-            base_url: provider.base_url,
-            icon: provider.icon,
-            models: provider.tts_models.into_iter().map(to_row).collect(),
-        }).collect();
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("名称、@渠道、#视觉、#工具、#思考 或 =完整ID"));
+        let to_row = |name| listed(name, &catalog, None);
+        let chat = providers
+            .into_iter()
+            .filter(|provider| provider.enabled)
+            .map(|provider| {
+                let plugin = provider
+                    .plugin
+                    .as_deref()
+                    .or(provider.vertex.then_some("vertex"))
+                    .and_then(myuri_core::plugins::for_display);
+                ListedProvider {
+                    search_key: format!("{} {} {}", provider.id, provider.name, provider.group).to_lowercase(),
+                    id: provider.id,
+                    name: provider.name,
+                    group: provider.group,
+                    local: crate::privacy::loopback(&provider.base_url),
+                    base_url: provider.base_url,
+                    icon: provider.icon,
+                    models: provider
+                        .models
+                        .into_iter()
+                        .filter(|name| catalog.lookup_direct(name).is_none_or(|info| info.kind == Kind::Chat))
+                        .map(|name| listed(name, &catalog, plugin.as_deref()))
+                        .collect(),
+                }
+            })
+            .collect();
+        let images = image_providers
+            .into_iter()
+            .filter(|provider| provider.enabled)
+            .map(|provider| ListedProvider {
+                search_key: format!("{} {} {}", provider.id, provider.name, provider.group).to_lowercase(),
+                id: provider.id,
+                name: provider.name,
+                group: provider.group,
+                local: crate::privacy::loopback(&provider.base_url),
+                base_url: provider.base_url,
+                icon: provider.icon,
+                models: provider.models.into_iter().map(to_row).collect(),
+            })
+            .collect();
+        let speech = speech_providers
+            .into_iter()
+            .filter(|provider| provider.enabled)
+            .map(|provider| ListedProvider {
+                search_key: format!("{} {} {}", provider.id, provider.name, provider.group).to_lowercase(),
+                id: provider.id,
+                name: provider.name,
+                group: provider.group,
+                local: crate::privacy::loopback(&provider.base_url),
+                base_url: provider.base_url,
+                icon: provider.icon,
+                models: provider.tts_models.into_iter().map(to_row).collect(),
+            })
+            .collect();
         let subscriptions = vec![
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| match event {
                 InputEvent::Change => this.search_changed(cx),
                 InputEvent::PressEnter { .. } => {
-                    if let Some((provider, model)) = this.listed_models(cx).into_iter().nth(this.picked) {
+                    if this.active
+                        && let Some((provider, model)) = this.listed_models(cx).get(this.picked).copied()
+                    {
                         this.choose(provider, model, cx);
                     }
                 }
                 _ => {}
             }),
             cx.observe_keystrokes(|this, event, window, cx| {
-                if !this.active
-                    || event.keystroke.modifiers.modified()
-                    || Some(Window::window_handle(window)) != this.handle
-                {
+                if !this.active || Some(Window::window_handle(window)) != this.handle {
+                    return;
+                }
+                if event.keystroke.modifiers.control && event.keystroke.modifiers.number_of_modifiers() == 1 {
+                    match event.keystroke.key.as_str() {
+                        "up" => this.change_shelf(-1, cx),
+                        "down" => this.change_shelf(1, cx),
+                        "1" => this.set_purpose(Purpose::Chat, window, cx),
+                        "2" => this.set_purpose(Purpose::Images, window, cx),
+                        "3" => this.set_purpose(Purpose::Speech, window, cx),
+                        _ => {}
+                    }
+                    return;
+                }
+                if event.keystroke.modifiers.modified() {
                     return;
                 }
                 match event.keystroke.key.as_str() {
@@ -228,11 +334,15 @@ impl ModelPicker {
                     }
                     "down" => this.move_pick(1, cx),
                     "up" => this.move_pick(-1, cx),
+                    "pagedown" => this.move_pick(9, cx),
+                    "pageup" => this.move_pick(-9, cx),
                     _ => {}
                 }
             }),
         ];
         Self {
+            local_only: false,
+            filtered: RefCell::default(),
             chat: Listing::new(chat, &favorites),
             images: Listing::new(images, &image_favorites),
             speech: Listing::new(speech, &[]),
@@ -241,6 +351,8 @@ impl ModelPicker {
             current: None,
             defaults: PickerDefaults::default(),
             notice: None,
+            loading_icons: false,
+            approve_icons: None,
             shelf: Shelf::Favorites,
             shelves_scroll: ScrollHandle::new(),
             models_scroll: UniformListScrollHandle::new(),
@@ -265,12 +377,7 @@ impl ModelPicker {
         self
     }
 
-    pub fn set_defaults(
-        &mut self,
-        defaults: PickerDefaults,
-        notice: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn set_defaults(&mut self, defaults: PickerDefaults, notice: Option<String>, cx: &mut Context<Self>) {
         self.defaults = defaults;
         self.notice = notice;
         cx.notify();
@@ -304,18 +411,26 @@ impl ModelPicker {
             self.purpose = purpose;
         }
         self.current = current.map(|(purpose, model)| (purpose, model.clone()));
-        self.notice = None;
+        self.local_only = crate::privacy::local_only();
+        self.notice = self.local_only.then(|| "仅显示使用回环 IP 的本机渠道".into());
         self.show_tab(window, cx);
     }
 
     fn show_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filtered.get_mut().rows.clear();
         self.active = true;
+        self.approve_icons = None;
         self.handle = Some(Window::window_handle(window));
         let provider = self
             .current
             .as_ref()
             .filter(|(purpose, _)| *purpose == self.purpose)
-            .and_then(|(_, m)| self.listing().providers.iter().position(|p| p.id == m.provider && !p.models.is_empty()));
+            .and_then(|(_, m)| {
+                self.listing()
+                    .providers
+                    .iter()
+                    .position(|p| p.id == m.provider && !p.models.is_empty() && (!self.local_only || p.local))
+            });
         self.shelf = match provider {
             Some(index) => Shelf::Provider(index),
             None => self.shelves().first().copied().unwrap_or(Shelf::Favorites),
@@ -351,36 +466,82 @@ impl ModelPicker {
 
     /// The words typed into the model search box, lowercase.
     fn terms(&self, cx: &App) -> Vec<String> {
-        self.search.read(cx).value().to_lowercase().split_whitespace().map(String::from).collect()
+        self.search
+            .read(cx)
+            .value()
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect()
     }
 
     /// What the left column offers: the favorites when there are any, then
     /// every provider with something to list, in file order.
     fn shelves(&self) -> Vec<Shelf> {
         let listing = self.listing();
-        let providers = listing.providers.iter().enumerate()
-            .filter(|(_, provider)| !provider.models.is_empty())
+        let providers = listing
+            .providers
+            .iter()
+            .enumerate()
+            .filter(|(_, provider)| !provider.models.is_empty() && (!self.local_only || provider.local))
             .map(|(index, _)| Shelf::Provider(index));
-        (!listing.favorites.is_empty()).then_some(Shelf::Favorites).into_iter().chain(providers).collect()
+        listing
+            .favorites
+            .iter()
+            .any(|(p, _)| !self.local_only || listing.providers[*p].local)
+            .then_some(Shelf::Favorites)
+            .into_iter()
+            .chain(providers)
+            .collect()
     }
 
     /// The models of one shelf whose names contain every search term, as
     /// provider index and model index.
-    fn shelf_models(&self, shelf: Shelf, terms: &[String]) -> Vec<(usize, usize)> {
+    fn shelf_models(&self, shelf: Shelf, terms: &[String]) -> ModelRows {
+        // Reuse one set of indices for shelf counts, keyboard movement and
+        // the virtual list. Invalidate on a query, favorite or tab change.
+        let mut filtered = self.filtered.borrow_mut();
+        if filtered.terms != terms {
+            filtered.terms = terms.to_vec();
+            filtered.rows.clear();
+        }
+        if let Some(rows) = filtered.rows.get(&shelf) {
+            return rows.clone();
+        }
         let listing = self.listing();
         let fits = |&(provider, model): &(usize, usize)| {
-            let name = &listing.providers[provider].models[model].lower;
-            terms.iter().all(|term| name.contains(term.as_str()))
-        };
-        match shelf {
-            Shelf::Favorites => listing.favorites.iter().copied().filter(fits).collect(),
-            Shelf::Provider(index) => {
-                (0..listing.providers[index].models.len()).map(|model| (index, model)).filter(fits).collect()
+            let source = &listing.providers[provider];
+            if self.local_only && !source.local {
+                return false;
             }
+            let entry = &source.models[model];
+            terms.iter().all(|term| match term.as_str() {
+                "#视觉" | "#vision" => entry.vision && !entry.approximate,
+                "#工具" | "#tools" => entry.tool_call && !entry.approximate,
+                "#思考" | "#thinking" => entry.reasoning && !entry.approximate,
+                "#pdf" => entry.pdf && !entry.approximate,
+                "#收藏" | "#fav" => listing.favorites.contains(&(provider, model)),
+                t if t.starts_with('@') => source.search_key.contains(&t[1..]),
+                t if t.starts_with('=') => entry.lower == t[1..],
+                t => entry.lower.contains(t) || source.search_key.contains(t),
+            })
+        };
+        let mut rows: Vec<_> = match shelf {
+            Shelf::Favorites => listing.favorites.iter().copied().filter(fits).collect(),
+            Shelf::Provider(index) => (0..listing.providers[index].models.len())
+                .map(|model| (index, model))
+                .filter(fits)
+                .collect(),
+        };
+        if !terms.is_empty() {
+            rows.sort_by_key(|&(p, m)| !terms.contains(&listing.providers[p].models[m].lower));
         }
+        let result: ModelRows = rows.into();
+        filtered.rows.insert(shelf, result.clone());
+        result
     }
 
-    fn listed_models(&self, cx: &App) -> Vec<(usize, usize)> {
+    fn listed_models(&self, cx: &App) -> ModelRows {
         self.shelf_models(self.shelf, &self.terms(cx))
     }
 
@@ -402,24 +563,93 @@ impl ModelPicker {
     }
 
     fn search_changed(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.approve_icons = None;
         let terms = self.terms(cx);
         if terms.is_empty() {
             self.pick_current(cx);
         } else {
-            // Nothing on this shelf: go to the first one that has a match.
+            let exact = |shelf: Shelf| {
+                self.shelf_models(shelf, &terms)
+                    .first()
+                    .is_some_and(|&(p, m)| terms.contains(&self.listing().providers[p].models[m].lower))
+            };
+            if !exact(self.shelf)
+                && let Some(best) = self.shelves().into_iter().find(|s| exact(*s))
+            {
+                self.shelf = best;
+            }
             if self.shelf_models(self.shelf, &terms).is_empty() {
                 let has_match = |shelf: &Shelf| !self.shelf_models(*shelf, &terms).is_empty();
                 if let Some(shelf) = self.shelves().into_iter().find(has_match) {
                     self.shelf = shelf;
                 }
             }
+            self.reveal_shelf.set(true);
             self.picked = 0;
             self.models_scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         cx.notify();
     }
 
+    fn change_shelf(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let terms = self.terms(cx);
+        let shelves = self
+            .shelves()
+            .into_iter()
+            .filter(|s| terms.is_empty() || !self.shelf_models(*s, &terms).is_empty())
+            .collect::<Vec<_>>();
+        let Some(current) = shelves.iter().position(|s| *s == self.shelf) else {
+            return;
+        };
+        if let Some(&target) = shelves.get(current.saturating_add_signed(delta))
+            && self.shelf != target
+        {
+            self.shelf = target;
+            self.approve_icons = None;
+            self.notice = None;
+            self.reveal_shelf.set(true);
+            self.pick_current(cx);
+            cx.notify();
+        }
+    }
+
+    fn fetch_icons(
+        &mut self,
+        plan: crate::brand::IconPlan,
+        identity: (String, String, String),
+        cx: &mut Context<Self>,
+    ) {
+        if self.loading_icons {
+            return;
+        }
+        if self.approve_icons.as_ref() != Some(&identity) {
+            self.notice = Some(format!("将连接 {}，仅下载本行图标", identity.2));
+            self.approve_icons = Some(identity);
+            return cx.notify();
+        }
+        self.loading_icons = true;
+        self.approve_icons = None;
+        self.notice = Some("正在下载本行图标…".into());
+        let (send, recv) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = send.send_blocking(plan.fetch());
+        });
+        cx.spawn(async move |this, cx| {
+            let message = recv.recv().await.unwrap_or_else(|_| "获取图标失败".into());
+            let _ = this.update(cx, |this, cx| {
+                this.loading_icons = false;
+                this.notice = Some(message);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn move_pick(&mut self, step: isize, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.approve_icons = None;
         let rows = self.listed_models(cx).len();
         if rows > 0 {
             self.picked = self.picked.saturating_add_signed(step).min(rows - 1);
@@ -429,6 +659,10 @@ impl ModelPicker {
     }
 
     fn choose(&mut self, provider: usize, model: usize, cx: &mut Context<Self>) {
+        if let Err(reason) = crate::privacy::check(&self.listing().providers[provider].base_url) {
+            self.notice = Some(reason);
+            return cx.notify();
+        }
         let reference = self.model_ref(provider, model);
         self.active = false;
         cx.emit(PickerEvent::Chosen(self.purpose, reference));
@@ -468,6 +702,7 @@ impl ModelPicker {
             listing.favorites.push(entry);
             self.notice = Some("已加入收藏".into());
         }
+        self.filtered.get_mut().rows.clear();
         if self.shelf == Shelf::Favorites && self.listing().favorites.is_empty() {
             self.shelf = self.shelves().first().copied().unwrap_or(Shelf::Favorites);
             self.picked = 0;
@@ -494,7 +729,11 @@ impl Render for ModelPicker {
         let mut column: Vec<AnyElement> = Vec::new();
         let mut group: Option<&str> = None;
         for shelf in self.shelves() {
-            let count = self.shelf_models(shelf, &terms).len();
+            let count = match shelf {
+                Shelf::Favorites if terms.is_empty() && !self.local_only => self.listing().favorites.len(),
+                Shelf::Provider(p) if terms.is_empty() => self.listing().providers[p].models.len(),
+                _ => self.shelf_models(shelf, &terms).len(),
+            };
             if count == 0 && !terms.is_empty() {
                 continue;
             }
@@ -537,7 +776,13 @@ impl Render for ModelPicker {
                 sheet_row(("shelf", column.len()), palette, open)
                     .when(!open, |row| row.text_color(palette.muted))
                     .when(shelf == Shelf::Favorites, |row| {
-                        row.child(svg().path("icons/star.svg").size(px(13.0)).flex_none().text_color(palette.accent))
+                        row.child(
+                            svg()
+                                .path("icons/star.svg")
+                                .size(px(13.0))
+                                .flex_none()
+                                .text_color(palette.accent),
+                        )
                     })
                     .children(mark)
                     .child(div().flex_1().min_w(px(0.0)).truncate().child(label))
@@ -550,6 +795,8 @@ impl Render for ModelPicker {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.shelf = shelf;
+                        this.approve_icons = None;
+                        this.notice = None;
                         if this.terms(cx).is_empty() {
                             this.pick_current(cx);
                         } else {
@@ -591,19 +838,29 @@ impl Render for ModelPicker {
                         let (provider, model) = listed_rows[row];
                         let source = &this.listing().providers[provider];
                         let entry = &source.models[model];
-                        let in_use = current.as_ref().is_some_and(|(id, name)| *id == source.id && *name == entry.name);
-                        let is_default = allow_actions && this.defaults.is_row_default(purpose, &source.id, &entry.name);
+                        let in_use = current
+                            .as_ref()
+                            .is_some_and(|(id, name)| *id == source.id && *name == entry.name);
+                        let is_default =
+                            allow_actions && this.defaults.is_row_default(purpose, &source.id, &entry.name);
                         let is_fav = allow_favorite && this.listing().favorites.contains(&(provider, model));
-                        let mark = |icon: &'static str| {
-                            svg().path(icon).size(px(12.0)).flex_none().text_color(palette.faint)
-                        };
+                        let mark =
+                            |icon: &'static str| svg().path(icon).size(px(12.0)).flex_none().text_color(palette.faint);
                         // A model nobody recognizes takes its provider's icon.
-                        let brand = crate::brand::model(&entry.name, palette.ink)
-                            .or_else(|| source.brand(palette));
+                        let brand = crate::brand::model(&entry.name, palette.ink).or_else(|| source.brand(palette));
+                        let details = format!("{} / {}\n{}", source.id, entry.name, entry.details);
                         sheet_row(("model", row), palette, row == this.picked)
+                            .tooltip(crate::theme::details(details))
+                            .when(row == this.picked, |el| el.border_l_2().border_color(palette.accent))
                             // Rows as wide as the list, so the marks line up at its right edge.
                             .w_full()
-                            .child(crate::brand::avatar(brand, &source.name, 15.0, palette.hairline, palette.muted))
+                            .child(crate::brand::avatar(
+                                brand,
+                                &source.name,
+                                15.0,
+                                palette.hairline,
+                                palette.muted,
+                            ))
                             .child(div().flex_1().min_w(px(0.0)).truncate().child(entry.name.clone()))
                             .when(is_default, |el| {
                                 el.child(
@@ -618,30 +875,53 @@ impl Render for ModelPicker {
                                         .child("默认"),
                                 )
                             })
+                            .when(entry.approximate, |el| {
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(palette.faint)
+                                        .text_size(px(11.0))
+                                        .child("近似"),
+                                )
+                            })
                             .when(entry.vision, |el| el.child(mark("icons/eye.svg")))
                             .when(entry.reasoning, |el| el.child(mark("icons/brain.svg")))
                             .when(entry.tool_call, |el| el.child(mark("icons/wrench.svg")))
                             .when_some(entry.context.clone(), |el, context| {
-                                el.child(div().flex_none().text_size(px(10.5)).text_color(palette.faint).child(context))
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(10.5))
+                                        .text_color(palette.faint)
+                                        .child(context),
+                                )
                             })
                             .when(with_provider, |el| {
                                 el.child(
                                     div()
                                         .flex_none()
                                         .text_size(px(11.0))
+                                        .max_w(px(88.0))
+                                        .truncate()
                                         .text_color(palette.faint)
                                         .child(source.name.clone()),
                                 )
                             })
                             .when(in_use, |el| {
-                                el.child(svg().path("icons/check.svg").size(px(14.0)).flex_none().text_color(palette.accent))
+                                el.child(
+                                    svg()
+                                        .path("icons/check.svg")
+                                        .size(px(14.0))
+                                        .flex_none()
+                                        .text_color(palette.accent),
+                                )
                             })
                             .when(allow_favorite, |el| {
                                 el.child(
                                     div()
                                         .id(("model-fav", row))
                                         .tooltip(crate::theme::tip(if is_fav { "取消收藏" } else { "收藏" }))
-                                        .size(px(22.0))
+                                        .size(px(24.0))
                                         .flex_none()
                                         .rounded(px(5.0))
                                         .flex()
@@ -656,7 +936,11 @@ impl Render for ModelPicker {
                                         }))
                                         .child(
                                             svg()
-                                                .path(if is_fav { "icons/star-fill.svg" } else { "icons/star.svg" })
+                                                .path(if is_fav {
+                                                    "icons/star-fill.svg"
+                                                } else {
+                                                    "icons/star.svg"
+                                                })
                                                 .size(px(12.0))
                                                 .text_color(if is_fav { palette.accent } else { palette.faint }),
                                         ),
@@ -667,7 +951,7 @@ impl Render for ModelPicker {
                                     div()
                                         .id(("model-pin", row))
                                         .tooltip(crate::theme::tip("设为默认"))
-                                        .size(px(22.0))
+                                        .size(px(24.0))
                                         .flex_none()
                                         .rounded(px(5.0))
                                         .flex()
@@ -680,12 +964,11 @@ impl Render for ModelPicker {
                                             cx.stop_propagation();
                                             this.emit_default(provider, model, default_scope, cx);
                                         }))
-                                        .child(
-                                            svg()
-                                                .path("icons/pin.svg")
-                                                .size(px(12.0))
-                                                .text_color(if is_default { palette.accent } else { palette.faint }),
-                                        ),
+                                        .child(svg().path("icons/pin.svg").size(px(12.0)).text_color(if is_default {
+                                            palette.accent
+                                        } else {
+                                            palette.faint
+                                        })),
                                 )
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -731,9 +1014,13 @@ impl Render for ModelPicker {
             let left_text = self
                 .notice
                 .clone()
-                .or_else(|| target.as_ref().map(|(_, _, _, name)| name.clone()))
+                .or_else(|| target.as_ref().map(|(_, _, source, name)| format!("{source} / {name}")))
                 .unwrap_or_default();
-            let left_color = if self.notice.is_some() { palette.accent } else { palette.faint };
+            let left_color = if self.notice.is_some() {
+                palette.accent
+            } else {
+                palette.faint
+            };
             let mut bar = div()
                 .h(px(34.0))
                 .flex_none()
@@ -770,7 +1057,11 @@ impl Render for ModelPicker {
                             bar = bar.child(
                                 action_btn(
                                     "picker-default-assistant",
-                                    if is_assistant { "本助手默认 ✓".into() } else { "设为本助手默认".into() },
+                                    if is_assistant {
+                                        "本助手默认 ✓".into()
+                                    } else {
+                                        "设为本助手默认".into()
+                                    },
                                     is_assistant,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -781,7 +1072,11 @@ impl Render for ModelPicker {
                         bar = bar.child(
                             action_btn(
                                 "picker-default-global",
-                                if is_global { "全局默认 ✓".into() } else { "设为全局默认".into() },
+                                if is_global {
+                                    "全局默认 ✓".into()
+                                } else {
+                                    "设为全局默认".into()
+                                },
                                 is_global,
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -798,7 +1093,11 @@ impl Render for ModelPicker {
                         bar = bar.child(
                             action_btn(
                                 "picker-default-image",
-                                if is_default { "默认生图 ✓".into() } else { "设为默认生图".into() },
+                                if is_default {
+                                    "默认生图 ✓".into()
+                                } else {
+                                    "设为默认生图".into()
+                                },
                                 is_default,
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -815,7 +1114,11 @@ impl Render for ModelPicker {
                         bar = bar.child(
                             action_btn(
                                 "picker-default-speech",
-                                if is_default { "默认语音 ✓".into() } else { "设为默认语音".into() },
+                                if is_default {
+                                    "默认语音 ✓".into()
+                                } else {
+                                    "设为默认语音".into()
+                                },
                                 is_default,
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -827,6 +1130,61 @@ impl Render for ModelPicker {
             }
             bar
         });
+        let selected = listed.get(self.picked).copied();
+        let icons = selected.and_then(|(provider, model)| {
+            if self.chat_only {
+                return None;
+            }
+            let p = &self.listing().providers[provider];
+            let id = p.models[model].name.clone();
+            let plan = crate::brand::plan(&p.id, &p.name, &p.base_url, &p.icon, &id)?;
+            let hosts = plan.hosts();
+            let identity = (p.id.clone(), id, hosts.clone());
+            let approve = self.approve_icons.as_ref() == Some(&identity);
+            Some(
+                div()
+                    .id("fetch-icons")
+                    .flex_none()
+                    .px(px(7.0))
+                    .py(px(5.0))
+                    .rounded(px(6.0))
+                    .text_size(px(11.5))
+                    .text_color(palette.muted)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(palette.selected))
+                    .tooltip(crate::theme::details(format!("只从 {hosts} 下载当前渠道和模型的图标")))
+                    .child(if self.loading_icons {
+                        "下载中…".into()
+                    } else if approve {
+                        format!("确认连接 {hosts}")
+                    } else {
+                        "下载图标".into()
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.fetch_icons(plan.clone(), identity.clone(), cx))),
+            )
+        });
+        let copy = selected.map(|(p, m)| {
+            let source = &self.listing().providers[p];
+            let model = &source.models[m];
+            let id = model.name.clone();
+            div()
+                .id("copy-model-id")
+                .flex_none()
+                .rounded(px(5.0))
+                .p(px(6.0))
+                .cursor_pointer()
+                .hover(move |style| style.bg(palette.selected))
+                .tooltip(crate::theme::details(format!(
+                    "复制完整 ID · {}\n{}",
+                    id, model.details
+                )))
+                .child(svg().path("icons/copy.svg").size(px(14.0)).text_color(palette.muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                    this.notice = Some("已复制模型 ID".into());
+                    cx.notify();
+                }))
+        });
         let tab = |purpose: Purpose, label: &'static str| {
             let active = self.purpose == purpose;
             div()
@@ -836,31 +1194,34 @@ impl Render for ModelPicker {
                 .rounded(px(7.0))
                 .cursor_pointer()
                 .text_size(px(12.5))
-                .when(active, |el| el.bg(palette.selected).font_weight(gpui_kit::FontWeight::MEDIUM))
+                .when(active, |el| {
+                    el.bg(palette.selected).font_weight(gpui_kit::FontWeight::MEDIUM)
+                })
                 .when(!active, |el| {
-                    el.text_color(palette.muted).hover(move |style| style.bg(palette.accent_wash))
+                    el.text_color(palette.muted)
+                        .hover(move |style| style.bg(palette.accent_wash))
                 })
                 .child(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_purpose(purpose, window, cx)
-                }))
+                .on_click(cx.listener(move |this, _, window, cx| this.set_purpose(purpose, window, cx)))
         };
         div()
             .flex()
             .flex_col()
             .when(!self.chat_only, |sheet| {
-                sheet.child(div()
-                    .h(px(38.0))
-                    .flex_none()
-                    .px(px(9.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .border_b_1()
-                    .border_color(palette.hairline)
-                    .child(tab(Purpose::Chat, "对话"))
-                    .child(tab(Purpose::Images, "生图"))
-                    .child(tab(Purpose::Speech, "语音")))
+                sheet.child(
+                    div()
+                        .h(px(38.0))
+                        .flex_none()
+                        .px(px(9.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .border_b_1()
+                        .border_color(palette.hairline)
+                        .child(tab(Purpose::Chat, "对话"))
+                        .child(tab(Purpose::Images, "生图"))
+                        .child(tab(Purpose::Speech, "语音")),
+                )
             })
             .child(
                 div()
@@ -873,8 +1234,28 @@ impl Render for ModelPicker {
                     .gap(px(2.0))
                     .border_b_1()
                     .border_color(palette.hairline)
-                    .child(svg().path("icons/search.svg").size(px(14.0)).flex_none().text_color(palette.faint))
-                    .child(div().flex_1().min_w(px(0.0)).child(Input::new(&self.search).appearance(false))),
+                    .child(
+                        div()
+                            .id("picker-help")
+                            .tooltip(crate::theme::tip(
+                                "上下键选模型，Ctrl + 上下键换渠道，Ctrl + 1/2/3 切用途",
+                            ))
+                            .child(
+                                svg()
+                                    .path("icons/search.svg")
+                                    .size(px(14.0))
+                                    .flex_none()
+                                    .text_color(palette.faint),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(Input::new(&self.search).appearance(false)),
+                    )
+                    .children(copy)
+                    .children(icons),
             )
             .child(
                 div()

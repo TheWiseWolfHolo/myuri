@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "k-exaone-native",
+  "version": "1.0.3",
+  "name": "K-EXAONE Native · 对话",
+  "auth": "bearer",
+  "chat": "chat_completions",
+  "models": {
+    "k-exaone_v2.5": {
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "by_effort": {
+        "default": {
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "none": {
+          "reasoning_effort": "low",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "minimal": {
+          "reasoning_effort": "low",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "low": {
+          "reasoning_effort": "low",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "medium": {
+          "reasoning_effort": "high",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "high": {
+          "reasoning_effort": "high",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "xhigh": {
+          "reasoning_effort": "max",
+          "chat_template_kwargs.preserve_thinking": true
+        },
+        "max": {
+          "reasoning_effort": "max",
+          "chat_template_kwargs.preserve_thinking": true
+        }
+      },
+      "temperature": true
+    }
+  },
+  "examples": {
+    "chat": "k-exaone_v2.5"
+  }
+}

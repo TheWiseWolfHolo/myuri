@@ -1,0 +1,7 @@
+{
+  "chromium/manifest.json": "4df12ef11a6dc9a9c24b7fd90b2321f87c8cd9d3647c8b8b1f521e743aa17368",
+  "chromium/worker.js": "894ec03f6884329060358cc5166d23daf6d6d521c45336f4fcefa3cc4e7f1d31",
+  "vscode/package.json": "b0f9f48cc760a9f051a3fb336272c29027c1a18e1b1a3849ef3158c01e145118",
+  "vscode/extension.js": "66f9948c8680ff81965888411845274638e8430eb351050fb1c27093b7bf7284",
+  "vscode/selection.js": "bb39c33c16b9df265809189136c45cfd4bdf407a6b40d00a39545f94ce45dd92"
+}

@@ -1,0 +1,589 @@
+{
+  "kind": "chat",
+  "controls": [
+    "kimi-k3.1-pro"
+  ],
+  "cases": [
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3.1-pro-highspeed",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "default",
+      "expected": {}
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max"
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k3",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "default",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "none",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "minimal",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "low",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "medium",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "high",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "xhigh",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "max",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "default",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "none",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "minimal",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "low",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "medium",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "high",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "xhigh",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "max",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.7-code-highspeed",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "default",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "none",
+      "expected": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "minimal",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "low",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "medium",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "high",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "xhigh",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "max",
+      "expected": {
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    },
+    {
+      "model": "kimi-k2.6",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 1,
+        "thinking": {
+          "type": "enabled",
+          "keep": "all"
+        }
+      }
+    }
+  ]
+}

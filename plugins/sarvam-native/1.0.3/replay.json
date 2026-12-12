@@ -1,0 +1,181 @@
+{
+  "kind": "chat",
+  "controls": [
+    "sarvam-105b"
+  ],
+  "cases": [
+    {
+      "model": "sarvam-105b",
+      "effort": "default",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "none",
+      "expected": {
+        "reasoning_effort": null,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "minimal",
+      "expected": {
+        "reasoning_effort": "low",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "low",
+      "expected": {
+        "reasoning_effort": "low",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "medium",
+      "expected": {
+        "reasoning_effort": "medium",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "high",
+      "expected": {
+        "reasoning_effort": "high",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "xhigh",
+      "expected": {
+        "reasoning_effort": "high",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "max",
+      "expected": {
+        "reasoning_effort": "max",
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "default",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "none",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "minimal",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "low",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "medium",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "high",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "xhigh",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "max",
+      "expected": {
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "default",
+      "temperature": 0,
+      "expected": {
+        "temperature": 0,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "default",
+      "temperature": 0.73,
+      "expected": {
+        "temperature": 0.73,
+        "max_tokens": 16384
+      }
+    },
+    {
+      "model": "sarvam-105b-conversations",
+      "effort": "default",
+      "temperature": 2,
+      "expected": {
+        "temperature": 2,
+        "max_tokens": 16384
+      }
+    }
+  ]
+}

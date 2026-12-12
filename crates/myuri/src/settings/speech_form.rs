@@ -1,6 +1,7 @@
 use super::*;
 
 use myuri_core::config::SpeechProvider;
+use myuri_core::plugins::voice_features;
 use speech::TtsOptions;
 
 pub(super) struct SpeechInputs {
@@ -51,7 +52,12 @@ impl SpeechInputs {
         self.fetching_models = false;
     }
 
-    pub(super) fn options(&self, api: SpeechApi, cx: &App) -> Result<TtsOptions, String> {
+    pub(super) fn options(
+        &self,
+        api: SpeechApi,
+        plugin: Option<&str>,
+        cx: &App,
+    ) -> Result<TtsOptions, String> {
         let read = |input: &Entity<InputState>| input.read(cx).value().trim().to_string();
         let number = |input: &Entity<InputState>, label: &str, min: f32, max: f32| {
             let value = read(input);
@@ -65,13 +71,12 @@ impl SpeechInputs {
                 .map(Some)
                 .ok_or_else(|| format!("{label}需在 {min} 到 {max} 之间"))
         };
-        let (speed_min, speed_max) = match api {
-            SpeechApi::Elevenlabs => (0.7, 1.2),
-            SpeechApi::Soniox => (0.7, 1.3),
-            SpeechApi::Openai => (0.25, 2.0),
-        };
-        let eleven = api == SpeechApi::Elevenlabs;
-        let output_format = if eleven {
+        let features = voice_features(api, plugin);
+        let [speed_min, speed_max] = features.speed;
+        if speed_max == 0.0 {
+            return Err("语音适配不可用，原有参数已保留".into());
+        }
+        let output_format = if features.formats {
             let raw = read(&self.output_format);
             if raw.is_empty() {
                 String::new()
@@ -83,11 +88,27 @@ impl SpeechInputs {
         };
         Ok(TtsOptions {
             voice: String::new(),
-            stability: if eleven { number(&self.stability, "稳定度", 0.0, 1.0)? } else { None },
-            similarity_boost: if eleven { number(&self.similarity, "相似度", 0.0, 1.0)? } else { None },
-            style: if eleven { number(&self.style, "表现力", 0.0, 1.0)? } else { None },
+            stability: if features.custom_voice {
+                number(&self.stability, "稳定度", 0.0, 1.0)?
+            } else {
+                None
+            },
+            similarity_boost: if features.custom_voice {
+                number(&self.similarity, "相似度", 0.0, 1.0)?
+            } else {
+                None
+            },
+            style: if features.custom_voice {
+                number(&self.style, "表现力", 0.0, 1.0)?
+            } else {
+                None
+            },
             speed: number(&self.speed, "语速", speed_min, speed_max)?,
-            language: if api != SpeechApi::Openai { read(&self.language) } else { String::new() },
+            language: if features.language {
+                read(&self.language)
+            } else {
+                String::new()
+            },
             output_format,
         })
     }
@@ -109,7 +130,7 @@ enum SpeechResult {
 impl SettingsView {
     pub(super) fn speech_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let palette = self.palette;
-        let eleven = self.speech_api == SpeechApi::Elevenlabs;
+        let features = voice_features(self.speech_api, self.plugin.as_deref());
         let apis = [
             (SpeechApi::Elevenlabs, "ElevenLabs"),
             (SpeechApi::Soniox, "Soniox"),
@@ -141,7 +162,7 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(8.0))
-            .when(eleven, |row| {
+            .when(features.directory, |row| {
                 row.child(
                     button(
                         "fetch-voices",
@@ -208,12 +229,15 @@ impl SettingsView {
                             }))
                     }),
             );
-        let mut fields = vec![
-            field(
+        let mut fields = Vec::new();
+        if self.plugin.is_none() {
+            fields.push(field(
                 "语音接口",
                 div().flex().flex_wrap().gap(px(6.0)).children(apis),
                 palette,
-            ),
+            ));
+        }
+        fields.extend([
             field(
                 "语音识别模型",
                 boxed(Textarea::new(&self.asr_models).appearance(false), palette),
@@ -224,8 +248,8 @@ impl SettingsView {
                 boxed(Textarea::new(&self.tts_models).appearance(false), palette),
                 palette,
             ),
-        ];
-        if self.speech_api != SpeechApi::Soniox {
+        ]);
+        if features.models {
             fields.push(
                 div()
                     .child(
@@ -254,14 +278,15 @@ impl SettingsView {
                 .gap(px(6.0))
                 .child(boxed(Input::new(&self.voice).appearance(false), palette))
                 .child(voice_buttons)
-                .when(eleven && !self.voice_options.is_empty(), |body| {
-                    body.child(voice_options)
-                }),
+                .when(
+                    features.directory && !self.voice_options.is_empty(),
+                    |body| body.child(voice_options),
+                ),
             palette,
         ));
 
         let inputs = &self.speech_inputs;
-        if eleven {
+        if features.custom_voice {
             fields.extend([
                 number_field(
                     "稳定度",
@@ -278,30 +303,35 @@ impl SettingsView {
                 number_field("表现力", &inputs.style, &[], palette, cx),
             ]);
         }
-        let speed_presets: &[(&str, &str)] = if eleven {
-            &[
-                ("0.85×", "0.85"),
-                ("1.0×", "1.0"),
-                ("1.1×", "1.1"),
-                ("1.2×", "1.2"),
-            ]
-        } else {
-            &[
-                ("0.85×", "0.85"),
-                ("1.0×", "1.0"),
-                ("1.15×", "1.15"),
-                ("1.3×", "1.3"),
-            ]
-        };
-        fields.push(number_field("语速", &inputs.speed, speed_presets, palette, cx));
-        if self.speech_api != SpeechApi::Openai {
+        let speed_presets: Vec<_> = [
+            ("0.85×", "0.85"),
+            ("1.0×", "1.0"),
+            ("1.1×", "1.1"),
+            ("1.2×", "1.2"),
+            ("1.3×", "1.3"),
+        ]
+        .into_iter()
+        .filter(|(_, speed)| {
+            speed
+                .parse::<f32>()
+                .is_ok_and(|v| (features.speed[0]..=features.speed[1]).contains(&v))
+        })
+        .collect();
+        fields.push(number_field(
+            "语速",
+            &inputs.speed,
+            &speed_presets,
+            palette,
+            cx,
+        ));
+        if features.language {
             fields.push(field(
                 "语种",
                 boxed(Input::new(&inputs.language).appearance(false), palette),
                 palette,
             ));
         }
-        if eleven {
+        if features.formats {
             fields.push(field(
                 "输出格式",
                 boxed(Input::new(&inputs.output_format).appearance(false), palette),

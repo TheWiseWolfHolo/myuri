@@ -105,6 +105,14 @@ impl Gesture {
         }
     }
 
+    /// A shortcut took over a withheld press. Its physical right-button up
+    /// still needs to be consumed. A drag already passed to the host stays passed.
+    pub fn take_over(&mut self) {
+        if matches!(self.state, State::Pressed { .. }) {
+            self.state = State::Held;
+        }
+    }
+
     /// Right button pressed. `hold_ms` and `tolerance` apply to this press only,
     /// so configuration changes take effect on the next press.
     pub fn down(&mut self, pos: Pos, now: u64, hold_ms: u64, tolerance: i32) -> Outcome {
@@ -307,6 +315,20 @@ mod tests {
         assert_eq!(g.deadline(), Some(HOLD));
         g.tick(p(0, 0), HOLD);
         assert_eq!(g.down(p(0, 0), HOLD + 10, HOLD, TOL), Outcome::SWALLOW);
+    }
+
+    #[test]
+    fn shortcut_takeover_consumes_only_the_withheld_press() {
+        let mut g = pressed(p(1, 2));
+        g.take_over();
+        assert_eq!(g.deadline(), None);
+        assert_eq!(g.tick(p(1, 2), HOLD), Outcome::PASS);
+        assert!(g.up(p(1, 2), HOLD).swallow);
+        assert!(g.is_idle());
+        let mut drag = pressed(p(0, 0));
+        drag.motion(p(10, 10));
+        drag.take_over();
+        assert_eq!(drag.up(p(10, 10), HOLD), Outcome::PASS);
     }
 
     #[test]

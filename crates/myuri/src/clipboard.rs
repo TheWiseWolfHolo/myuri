@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
+    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
 };
 use windows::Win32::System::Memory::{
@@ -16,7 +16,7 @@ use windows::Win32::System::Memory::{
 use windows::core::PCWSTR;
 
 use crate::capture::{Content, Image, ImageFormat};
-use crate::win::wide;
+use crate::win::{self, wide};
 
 const CF_TEXT: u32 = 1;
 const CF_BITMAP: u32 = 2;
@@ -82,6 +82,10 @@ impl Open {
     /// Bytes of a memory-backed format. Asking for a format makes its owner
     /// render it if it was promised lazily.
     fn bytes(&self, format: u32) -> Option<Vec<u8>> {
+        self.bytes_within(format, SNAPSHOT_BYTES)
+    }
+
+    fn bytes_within(&self, format: u32, limit: usize) -> Option<Vec<u8>> {
         unsafe {
             let handle = GetClipboardData(format).ok()?;
             let memory = HGLOBAL(handle.0);
@@ -89,6 +93,9 @@ impl Open {
                 return None;
             }
             let size = GlobalSize(memory);
+            if size > limit {
+                return None;
+            }
             if size == 0 {
                 return Some(Vec::new());
             }
@@ -100,10 +107,6 @@ impl Open {
             let _ = GlobalUnlock(memory);
             Some(bytes)
         }
-    }
-
-    fn set(&self, format: u32, bytes: &[u8]) -> bool {
-        GlobalBytes::new(bytes).is_some_and(|memory| self.place(format, memory))
     }
 
     fn place(&self, format: u32, memory: GlobalBytes) -> bool {
@@ -164,10 +167,16 @@ pub fn write_image(owner: HWND, bytes: &[u8]) -> bool {
     {
         return false;
     }
-    let Some(dib) = GlobalBytes::new(&bmp.get_ref()[14..]) else {
+    write_prepared_image(owner, bmp.get_ref(), bytes.starts_with(b"\x89PNG").then_some(bytes), None)
+}
+
+/// Delayed crop copies must still own the click's clipboard version when
+/// committing. Allocate both payloads before opening or emptying the clipboard.
+pub(crate) fn write_prepared_image(owner: HWND, bmp: &[u8], png: Option<&[u8]>, expected: Option<u32>) -> bool {
+    let Some(dib) = bmp.get(14..).filter(|dib| !dib.is_empty()).and_then(GlobalBytes::new) else {
         return false;
     };
-    let png = if bytes.starts_with(b"\x89PNG") {
+    let png = if let Some(bytes) = png {
         let Some(png) = GlobalBytes::new(bytes) else {
             return false;
         };
@@ -178,6 +187,11 @@ pub fn write_image(owner: HWND, bytes: &[u8]) -> bool {
     let Some(clipboard) = Open::new(owner) else {
         return false;
     };
+    if expected.is_some_and(|version| version == 0 || version != sequence()
+        || unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } != owner)
+    {
+        return false;
+    }
     if unsafe { EmptyClipboard() }.is_err() {
         return false;
     }
@@ -244,6 +258,9 @@ pub enum SnapshotError {
     Unreadable(u32),
     TooLarge,
     TooSlow,
+    Protected,
+    Changed,
+    OutOfMemory,
 }
 
 impl std::fmt::Display for SnapshotError {
@@ -260,27 +277,80 @@ impl std::fmt::Display for SnapshotError {
             }
             Self::TooLarge => f.write_str("it holds too much"),
             Self::TooSlow => f.write_str("reading it takes too long"),
+            Self::Protected => f.write_str("a privacy or ownership attribute prevents borrowing"),
+            Self::Changed => f.write_str("the clipboard changed while preparing"),
+            Self::OutOfMemory => f.write_str("cannot reserve memory for restoration"),
         }
     }
 }
 
-/// Copy the clipboard aside. An error means it could not be captured in full,
-/// in which case the caller must leave the clipboard alone.
-pub fn snapshot(owner: HWND) -> Result<Snapshot, SnapshotError> {
+/// Allocate restoration resources before the first injected key. Read the
+/// snapshot and its version under one lock.
+pub struct Prepared {
+    pub before: u32,
+    formats: Vec<(u32, GlobalBytes)>,
+}
+
+fn private_format(name: &str) -> bool {
+    matches!(name, "ExcludeClipboardContentFromMonitorProcessing" |
+        "CanIncludeInClipboardHistory" | "CanUploadToCloudClipboard" |
+        "EnterpriseDataProtectionId" | "Clipboard Viewer Ignore")
+}
+
+fn safe_to_borrow(format: u32, name: &str, formats: &[u32]) -> bool {
+    if private_format(name) || name == "Preferred DropEffect" {
+        return false;
+    }
+    if format == CF_BITMAP || name == "application/x-moz-nativeimage" {
+        return formats.contains(&CF_DIB) || formats.contains(&CF_DIBV5);
+    }
+    !skipped(format, name)
+}
+
+pub fn snapshot(owner: HWND) -> Result<Prepared, SnapshotError> {
     let started = Instant::now();
     let clipboard = Open::new(owner).ok_or(SnapshotError::Busy)?;
-    let mut offered = clipboard.formats();
-    offered.retain(|&format| {
-        !skipped(
-            format,
-            &if format >= 0xC000 {
-                format_name(format)
-            } else {
-                String::new()
-            },
-        )
-    });
-    snapshot_formats(offered, started, |format| clipboard.bytes(format))
+    let before = sequence();
+    let available = clipboard.formats();
+    if available.len() != unsafe {
+        windows::Win32::System::DataExchange::CountClipboardFormats()
+    } as usize {
+        return Err(SnapshotError::Changed);
+    }
+    let mut offered = Vec::new();
+    for &format in &available {
+        let name = if format >= 0xC000 { format_name(format) } else { String::new() };
+        if !safe_to_borrow(format, &name, &available) || (format >= 0xC000 && name.is_empty()) {
+            return Err(SnapshotError::Protected);
+        }
+        if !skipped(format, &name) {
+            offered.push(format);
+        }
+    }
+    let mut remaining = SNAPSHOT_BYTES;
+    let mut missing = None;
+    let snapshot = snapshot_formats(offered, started, |format| {
+        let data = clipboard.bytes_within(format, remaining);
+        if let Some(bytes) = &data {
+            remaining -= bytes.len();
+        } else {
+            missing = Some(format);
+        }
+        data
+    })?;
+    if let Some(format) = missing {
+        return Err(SnapshotError::Unreadable(format));
+    }
+    if sequence() != before {
+        return Err(SnapshotError::Changed);
+    }
+    drop(clipboard);
+    let mut formats = Vec::new();
+    for (format, bytes) in snapshot.formats {
+        let memory = GlobalBytes::new(&bytes).ok_or(SnapshotError::OutOfMemory)?;
+        formats.push((format, memory));
+    }
+    Ok(Prepared { before, formats })
 }
 
 fn snapshot_formats(
@@ -343,28 +413,48 @@ fn snapshot_formats(
     Ok(Snapshot { formats: formats.into_iter().map(|(_, format, bytes)| (format, bytes)).collect() })
 }
 
-/// Replace the clipboard with a snapshot.
-pub fn restore(owner: HWND, snapshot: &Snapshot) -> bool {
-    // SetClipboardData fails without an owning window.
-    let Some(clipboard) = Open::new(owner) else {
-        return false;
+/// Check writer, clipboard version and input context while holding the
+/// clipboard open. Never reopen it between reading and restoring.
+pub fn take_copy(
+    owner: HWND,
+    prepared: Prepared,
+    observed: u32,
+    target: &win::WindowInfo,
+    undisturbed: impl Fn() -> bool,
+) -> Result<Option<RawCapture>, &'static str> {
+    const CHANGED: &str = "剪贴板或焦点已变化，未覆盖新内容";
+    let clipboard = Open::new(owner).ok_or("剪贴板正忙，未恢复旧内容")?;
+    let ours = || {
+        observed != 0 && observed != prepared.before && sequence() == observed
+            && unsafe { GetClipboardOwner() }.is_ok_and(|writer| {
+                use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+                win::window_pid(writer) == target.pid && (writer == target.handle()
+                    || writer.0 as isize == target.focus || unsafe { GetAncestor(writer, GA_ROOT) } == target.handle())
+            })
+            && undisturbed()
     };
-    if unsafe { EmptyClipboard() }.is_err() {
-        return false;
+    if !ours() {
+        return Err(CHANGED);
     }
+    let formats = clipboard.formats();
+    if formats.is_empty() || formats.iter().any(|&format| {
+        format >= 0xC000 && private_format(&format_name(format))
+    }) {
+        return Err("复制内容受保护或尚未就绪，未读取");
+    }
+    let raw = read_open(&clipboard, &formats, true);
+    if !ours() {
+        return Err(CHANGED);
+    }
+    unsafe { EmptyClipboard() }.map_err(|_| "无法恢复旧剪贴板")?;
     let mut complete = true;
-    for (format, bytes) in &snapshot.formats {
-        complete &= clipboard.set(*format, bytes);
+    for (format, memory) in prepared.formats {
+        complete &= clipboard.place(format, memory);
     }
-    // The original copy is already in the clipboard history; keep this
-    // restore from adding a duplicate or syncing to other devices.
-    if !snapshot.formats.is_empty() {
-        clipboard.set(
-            format_id("ExcludeClipboardContentFromMonitorProcessing"),
-            &0u32.to_le_bytes(),
-        );
+    if !complete {
+        return Err("剪贴板未能完整还原，请检查后再继续");
     }
-    complete
+    Ok(raw)
 }
 
 /// Whether `path` has a picture extension we recognize for image assistants.
@@ -382,14 +472,19 @@ pub fn is_image_path(path: &Path) -> bool {
 /// Read a single local image file (up to `MAX_IMAGE_FILE_BYTES`) and normalize
 /// it to PNG for the panel and assistant window.
 pub fn load_image_file(path: &Path) -> Option<Image> {
-    if !is_image_path(path) {
+    if !is_image_path(path) || !win::local_file(path) {
         return None;
     }
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_IMAGE_FILE_BYTES {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_IMAGE_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_IMAGE_FILE_BYTES {
+        return None;
+    }
     crate::capture::image_bytes_to_png(bytes)
 }
 
@@ -479,42 +574,43 @@ pub struct RawCapture {
 }
 
 impl RawCapture {
-    pub fn into_content(self) -> Content {
+    pub fn into_content(self) -> Option<Content> {
         match self.content {
             Content::Files(files) if self.promote_single_image_file && files.len() == 1 => {
-                match load_image_file(&files[0]) {
+                Some(match load_image_file(&files[0]) {
                     Some(image) => Content::Image(image),
                     None => Content::Files(files),
-                }
+                })
             }
             Content::Image(image) => {
-                let png = image.into_png();
-                if png.format == ImageFormat::Png {
-                    return Content::Image(png);
+                if image.format == ImageFormat::Png {
+                    return crate::capture::image_bytes_to_png(image.bytes).map(Content::Image);
                 }
-                if let Some(dib) = self.fallback_dib {
-                    let retry = Image { format: ImageFormat::Dib, bytes: dib }.into_png();
-                    if retry.format == ImageFormat::Png {
-                        return Content::Image(retry);
+                if image.usable() {
+                    let png = image.into_png();
+                    if png.format == ImageFormat::Png {
+                        return Some(Content::Image(png));
                     }
                 }
-                if let Some(path) = self.fallback_file
-                    && let Some(file_img) = load_image_file(&path)
-                {
-                    return Content::Image(file_img);
+                if let Some(dib) = self.fallback_dib {
+                    let retry = Image { format: ImageFormat::Dib, bytes: dib };
+                    if retry.usable() {
+                        let png = retry.into_png();
+                        if png.format == ImageFormat::Png {
+                            return Some(Content::Image(png));
+                        }
+                    }
                 }
-                Content::Image(png)
+                self.fallback_file.and_then(|path| load_image_file(&path)).map(Content::Image)
             }
-            other => other,
+            other => Some(other),
         }
     }
 }
 
 /// Read the clipboard without waiting for PNG encoding. Call `into_content`
 /// after restoring the clipboard.
-pub fn read_raw(owner: HWND, fresh_copy: bool) -> Option<RawCapture> {
-    let clipboard = Open::new(owner)?;
-    let formats = clipboard.formats();
+fn read_open(clipboard: &Open, formats: &[u32], fresh_copy: bool) -> Option<RawCapture> {
     let has = |format: u32| formats.contains(&format);
 
     let files = if has(CF_HDROP) {
@@ -525,9 +621,9 @@ pub fn read_raw(owner: HWND, fresh_copy: bool) -> Option<RawCapture> {
     } else {
         Vec::new()
     };
-    let single_image_file = files.len() == 1 && is_image_path(&files[0]);
-    let has_bitmap = has_bitmap_format(&formats);
-    let rich_or_sheet = has_bitmap && has_rich_text_or_sheet(&formats);
+    let single_image_file = !fresh_copy && files.len() == 1 && is_image_path(&files[0]);
+    let has_bitmap = has_bitmap_format(formats);
+    let rich_or_sheet = has_bitmap && has_rich_text_or_sheet(formats);
 
     let text = if has(CF_UNICODETEXT) {
         let decoded = clipboard
@@ -535,7 +631,7 @@ pub fn read_raw(owner: HWND, fresh_copy: bool) -> Option<RawCapture> {
             .map(|bytes| decode_utf16(&bytes))
             .unwrap_or_default();
         if !decoded.trim().is_empty()
-            && !(fresh_copy && is_empty_selection_clipboard(&clipboard, &formats))
+            && !(fresh_copy && is_empty_selection_clipboard(clipboard, formats))
         {
             Some(decoded)
         } else {
@@ -565,7 +661,7 @@ pub fn read_raw(owner: HWND, fresh_copy: bool) -> Option<RawCapture> {
             promote_single_image_file: true,
         }),
         ClipboardChoice::Image => {
-            if let Some((image, fallback_dib)) = read_open_image_with_fallback(&clipboard, &formats)
+            if let Some((image, fallback_dib)) = read_open_image_with_fallback(clipboard, formats)
             {
                 return Some(RawCapture {
                     content: Content::Image(image),
@@ -599,73 +695,20 @@ pub fn read_raw(owner: HWND, fresh_copy: bool) -> Option<RawCapture> {
     }
 }
 
-/// What the clipboard holds, normalized to PNG for images.
-///
-/// With `fresh_copy`, the content came from a copy command this program just
-/// sent, and an editor's "copy the whole line when nothing is selected" is
-/// reported as nothing.
-pub fn read(owner: HWND, fresh_copy: bool) -> Option<Content> {
-    read_raw(owner, fresh_copy).map(RawCapture::into_content)
-}
-
-/// Read the clipboard only if its primary content is an image (a copied
-/// bitmap/PNG or a single copied image file), skipping plain-text clipboards
-/// without decoding them.
-pub fn read_clipboard_image_if_primary(owner: HWND) -> Option<Content> {
-    let clipboard = Open::new(owner)?;
+/// The user explicitly asked for this version. File resolution and image
+/// encoding take place after closing the clipboard.
+pub fn read_explicit(owner: HWND, expected: u32) -> Result<Content, &'static str> {
+    let clipboard = Open::new(owner).ok_or("剪贴板正忙")?;
+    if expected != sequence() {
+        return Err("剪贴板已变化，请重新选择");
+    }
     let formats = clipboard.formats();
-    let has_bitmap = has_bitmap_format(&formats);
-    let has_hdrop = formats.contains(&CF_HDROP);
-    if !has_bitmap && !has_hdrop {
-        return None;
+    let raw = read_open(&clipboard, &formats, false).ok_or("剪贴板为空或格式暂不支持")?;
+    if expected != sequence() {
+        return Err("剪贴板已变化，请重新选择");
     }
-    let files = if has_hdrop {
-        clipboard
-            .bytes(CF_HDROP)
-            .map(|bytes| parse_file_list(&bytes))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let single_image_file = files.len() == 1 && is_image_path(&files[0]);
-    let rich_or_sheet = has_bitmap && has_rich_text_or_sheet(&formats);
-    let has_text = rich_or_sheet
-        && formats.contains(&CF_UNICODETEXT)
-        && clipboard
-            .bytes(CF_UNICODETEXT)
-            .is_some_and(|bytes| !decode_utf16(&bytes).trim().is_empty());
-
-    match classify_clipboard(
-        !files.is_empty(),
-        single_image_file,
-        has_bitmap,
-        has_text,
-        rich_or_sheet,
-    ) {
-        ClipboardChoice::Image => {
-            let pair = read_open_image_with_fallback(&clipboard, &formats);
-            drop(clipboard);
-            if let Some((image, fallback_dib)) = pair {
-                return Some(
-                    RawCapture {
-                        content: Content::Image(image),
-                        fallback_dib,
-                        fallback_file: single_image_file.then(|| files[0].clone()),
-                        promote_single_image_file: false,
-                    }
-                    .into_content(),
-                );
-            }
-            single_image_file
-                .then(|| load_image_file(&files[0]).map(Content::Image))
-                .flatten()
-        }
-        ClipboardChoice::ImageFromFile => {
-            drop(clipboard);
-            load_image_file(&files[0]).map(Content::Image)
-        }
-        _ => None,
-    }
+    drop(clipboard);
+    raw.into_content().ok_or("图片过大或格式不支持")
 }
 
 /// Read the clipboard's image, even when the owner also exposes text.
@@ -679,7 +722,7 @@ pub fn read_image(owner: HWND) -> Option<Image> {
         fallback_file: None,
         promote_single_image_file: false,
     })
-    .into_content()
+    .into_content()?
     {
         Content::Image(image) => Some(image),
         _ => None,
@@ -766,6 +809,17 @@ fn is_empty_selection_copy(custom_data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_and_nonportable_formats_prevent_borrowing() {
+        for name in ["ExcludeClipboardContentFromMonitorProcessing", "CanUploadToCloudClipboard",
+            "CanIncludeInClipboardHistory", "FileContents", "Preferred DropEffect", "Link Source"] {
+            assert!(!safe_to_borrow(0xc123, name, &[CF_UNICODETEXT]));
+        }
+        assert!(!safe_to_borrow(CF_BITMAP, "", &[CF_BITMAP]));
+        assert!(safe_to_borrow(CF_BITMAP, "", &[CF_BITMAP, CF_DIB]));
+        assert!(safe_to_borrow(0xc123, "HTML Format", &[CF_UNICODETEXT]));
+    }
 
     #[test]
     fn snapshot_reads_richer_formats_first_and_keeps_each_representation() {

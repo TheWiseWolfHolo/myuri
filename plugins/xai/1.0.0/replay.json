@@ -1,0 +1,33 @@
+{
+  "controls": [
+    "grok-imagine-image",
+    "quality",
+    "medium"
+  ],
+  "directory": {
+    "reply": {
+      "models": [
+        {
+          "name": "models/model-a"
+        }
+      ],
+      "nextPageToken": "cursor+1"
+    },
+    "names": [
+      "model-a"
+    ],
+    "next": null,
+    "complete": false
+  },
+  "kind": "image",
+  "model": "grok-image",
+  "path": "/images/generations",
+  "reply": {
+    "data": [
+      {
+        "b64_json": "QUJD"
+      }
+    ]
+  },
+  "base64": "QUJD"
+}

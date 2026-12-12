@@ -7,20 +7,18 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Networking::WinHttp::{
-    URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
-    WINHTTP_ASYNC_RESULT, WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,
-    WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING, WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,
-    WINHTTP_CALLBACK_STATUS_READ_COMPLETE, WINHTTP_CALLBACK_STATUS_REQUEST_ERROR,
-    WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, WINHTTP_FLAG_ASYNC, WINHTTP_FLAG_SECURE,
-    WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_CONTEXT_VALUE,
-    WINHTTP_OPTION_DECOMPRESSION, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, WINHTTP_QUERY_CUSTOM,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetOption, WinHttpSetStatusCallback, WinHttpSetTimeouts,
+    URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ASYNC_RESULT,
+    WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE, WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING,
+    WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE, WINHTTP_CALLBACK_STATUS_READ_COMPLETE,
+    WINHTTP_CALLBACK_STATUS_REQUEST_ERROR, WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, WINHTTP_FLAG_ASYNC,
+    WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_CONTEXT_VALUE,
+    WINHTTP_OPTION_DECOMPRESSION, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, WINHTTP_QUERY_CUSTOM, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
+    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetStatusCallback, WinHttpSetTimeouts,
 };
 use windows::core::{Error, HRESULT, PCWSTR, w};
 
@@ -33,6 +31,7 @@ use crate::win::wide;
 #[derive(Clone)]
 pub struct Abort {
     stopped: Arc<AtomicBool>,
+    deadline: Option<Instant>,
 }
 
 impl Abort {
@@ -41,7 +40,18 @@ impl Abort {
     }
 
     pub fn with_flag(stopped: Arc<AtomicBool>) -> Self {
-        Self { stopped }
+        Self {
+            stopped,
+            deadline: None,
+        }
+    }
+
+    pub fn limited(&self, duration: Duration) -> Self {
+        let limit = Instant::now() + duration;
+        Self {
+            stopped: self.stopped.clone(),
+            deadline: Some(self.deadline.map_or(limit, |old| old.min(limit))),
+        }
     }
 
     pub fn abort(&self) {
@@ -49,15 +59,10 @@ impl Abort {
     }
 
     pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+        self.stopped.load(Ordering::SeqCst) || self.deadline.is_some_and(|t| Instant::now() >= t)
     }
 
-    pub fn post(
-        &self,
-        url: &str,
-        headers: &[(String, String)],
-        body: &[u8],
-    ) -> Result<(u16, Vec<u8>), String> {
+    pub fn post(&self, url: &str, headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
         self.collect(w!("POST"), url, headers, body)
     }
 
@@ -65,10 +70,15 @@ impl Abort {
         let (status, body) = self.collect(w!("GET"), url, headers, &[])?;
         match status {
             200..=299 => Ok(body),
-            status => Err(llm::describe_failure(
-                status,
-                &String::from_utf8_lossy(&body),
-            )),
+            status => Err(llm::describe_failure(status, &String::from_utf8_lossy(&body))),
+        }
+    }
+
+    pub fn delete(&self, url: &str, headers: &[(String, String)]) -> Result<(), String> {
+        let (status, _) = self.collect(w!("DELETE"), url, headers, &[])?;
+        match status {
+            200..=299 | 404 => Ok(()),
+            _ => Err(format!("远端清理未确认（HTTP {status}）")),
         }
     }
 
@@ -80,16 +90,9 @@ impl Abort {
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), String> {
         let mut reply = Vec::new();
-        let (status, _) = exchange(
-            method,
-            url,
-            headers,
-            body.to_vec(),
-            Some(self),
-            &mut |_, bytes| {
-                reply.extend_from_slice(bytes);
-            },
-        )?;
+        let (status, _) = exchange(method, url, headers, body.to_vec(), Some(self), &mut |_, bytes| {
+            reply.extend_from_slice(bytes);
+        })?;
         Ok((status, reply))
     }
 }
@@ -104,6 +107,7 @@ enum Outcome {
 struct Request {
     handle: *mut c_void,
     connection: *mut c_void,
+    loopback: bool,
 }
 
 impl Drop for Request {
@@ -115,13 +119,19 @@ impl Drop for Request {
     }
 }
 
-/// One session for the whole process, so connections are reused.
-fn session() -> *mut c_void {
+/// Keep loopback traffic on this machine, including when a system proxy is configured.
+fn session(loopback: bool) -> *mut c_void {
     static SESSION: OnceLock<usize> = OnceLock::new();
-    *SESSION.get_or_init(|| unsafe {
+    static LOCAL: OnceLock<usize> = OnceLock::new();
+    let slot = if loopback { &LOCAL } else { &SESSION };
+    *slot.get_or_init(|| unsafe {
         let session = WinHttpOpen(
             w!("Myuri"),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            if loopback {
+                windows::Win32::Networking::WinHttp::WINHTTP_ACCESS_TYPE_NO_PROXY
+            } else {
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+            },
             PCWSTR::null(),
             PCWSTR::null(),
             WINHTTP_FLAG_ASYNC,
@@ -132,101 +142,97 @@ fn session() -> *mut c_void {
             WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL,
             Some(&1u32.to_le_bytes()),
         );
-        let _ = WinHttpSetOption(
-            Some(session),
-            WINHTTP_OPTION_DECOMPRESSION,
-            Some(&3u32.to_le_bytes()),
-        );
+        let _ = WinHttpSetOption(Some(session), WINHTTP_OPTION_DECOMPRESSION, Some(&3u32.to_le_bytes()));
         session as usize
     }) as *mut c_void
 }
 
-/// One way of making a request: with the reasoning setting, and without it
-/// for models that refuse the setting.
-pub struct Attempt {
-    pub request: HttpRequest,
-    pub plain: Option<HttpRequest>,
-}
-
-/// Send a request on a worker thread and report the reply as it streams.
-/// `attempts` are tried in order: the next one only when a key is refused or
-/// the provider cannot be reached, and nothing of a reply has been shown.
-/// `prepare` resolves any credentials needed by the requests on the worker.
-/// The last event is always `Done` or `Error`.
+/// Build one attempt at a time. Unknown outcomes after dispatch must never be replayed.
 pub fn stream(
-    mut attempts: Vec<Attempt>,
     api: Api,
-    prepare: impl FnOnce(&mut [Attempt]) -> Result<(), String> + Send + 'static,
-    mut on_event: impl FnMut(Event) + Send + 'static,
+    mut prepare: impl FnMut(usize) -> Result<Option<HttpRequest>, String> + Send + 'static,
+    authorize: impl Fn() -> Result<(), String> + Send + 'static,
+    on_event: impl FnMut(Event) + Send + 'static,
 ) -> Abort {
     let abort = Abort::new();
     let worker = abort.clone();
-    let spawned = std::thread::Builder::new()
-        .name("myuri-net".into())
-        .spawn(move || {
+    let report = Arc::new(std::sync::Mutex::new(on_event));
+    let receiver = report.clone();
+    let spawned = std::thread::Builder::new().name("myuri-stream".into()).spawn(move || {
+        let mut terminal = false;
+        let mut emit = |event| {
+            if terminal {
+                return;
+            }
+            terminal = matches!(event, Event::Done | Event::Error(_));
+            (receiver.lock().unwrap_or_else(|e| e.into_inner()))(event);
+        };
+        let mut previous = None;
+        for index in 0.. {
             if worker.is_stopped() {
-                on_event(Event::Done);
-                return;
+                break;
             }
-            if let Err(reason) = prepare(&mut attempts) {
-                on_event(if worker.is_stopped() {
-                    Event::Done
-                } else {
-                    Event::Error(reason)
-                });
-                return;
-            }
-            let mut outcome = Err("供应商没有可用的密钥".to_string());
-            let mut shown = false;
-            let last = attempts.len().saturating_sub(1);
-            for (index, attempt) in attempts.iter().enumerate() {
-                let mut report = |event| {
-                    shown = true;
-                    on_event(event);
-                };
-                outcome = run(&attempt.request, api, &worker, &mut report);
-                if let (Ok(Outcome::Rejected(status, body)), Some(plain)) =
-                    (&outcome, &attempt.plain)
-                    && llm::rejects_reasoning(*status, body)
-                    && !worker.is_stopped()
-                {
-                    outcome = run(plain, api, &worker, &mut report);
+            let request = match prepare(index) {
+                Ok(Some(r)) => r,
+                Ok(None) => {
+                    emit(Event::Error(previous.unwrap_or_else(|| "没有可用的凭据".into())));
+                    break;
                 }
-                let retry = match &outcome {
-                    Ok(Outcome::Finished) => false,
-                    Ok(Outcome::Rejected(status, _)) => llm::another_key_may_work(*status),
-                    Err(_) => true,
-                };
-                if !retry || shown || index == last || worker.is_stopped() {
+                Err(reason) => {
+                    emit(Event::Error(reason));
+                    break;
+                }
+            };
+            let payload = request.body.to_string().into_bytes();
+            // Preparation may have waited for a credential exchange or encoded a
+            // large attachment. Check the live grant again before dispatch.
+            if let Err(reason) = authorize() {
+                emit(Event::Error(reason));
+                break;
+            }
+            if worker.is_stopped() {
+                break;
+            }
+            emit(Event::Dispatch(llm::request_summary(&request.body)));
+            match run(&request, payload, api, &worker, &mut emit) {
+                Ok(Outcome::Finished) => break,
+                Ok(Outcome::Rejected(status, body)) if matches!(status, 401 | 403 | 429) => {
+                    previous = Some(llm::describe_failure(status, &body));
+                }
+                Ok(Outcome::Rejected(status, body)) => {
+                    let message = llm::describe_failure(status, &body);
+                    emit(Event::Error(if status >= 500 {
+                        format!("{message}。上游是否已接收未知，未自动重发")
+                    } else {
+                        message
+                    }));
+                    break;
+                }
+                Err(reason) => {
+                    if !worker.is_stopped() {
+                        emit(Event::Error(format!("{reason}。服务可能已收到请求，未自动重发")));
+                    }
                     break;
                 }
             }
-            on_event(match outcome {
-                // A request the user stopped ends quietly.
-                _ if worker.is_stopped() => Event::Done,
-                Ok(Outcome::Finished) => return,
-                Ok(Outcome::Rejected(status, body)) => {
-                    Event::Error(llm::describe_failure(status, &body))
-                }
-                Err(reason) => Event::Error(reason),
-            });
-        });
+        }
+    });
     if spawned.is_err() {
-        abort.abort();
+        (report.lock().unwrap_or_else(|e| e.into_inner()))(Event::Error("无法创建请求线程".into()));
     }
     abort
 }
 
 fn run(
     request: &HttpRequest,
+    body: Vec<u8>,
     api: Api,
     abort: &Abort,
     on_event: &mut impl FnMut(Event),
 ) -> Result<Outcome, String> {
     let mut decoder = Decoder::new(api);
     let mut failure = Vec::new();
-    let body = request.body.to_string().into_bytes();
-    let (status, _) = exchange(
+    let (status, _) = exchange_until(
         w!("POST"),
         &request.url,
         &request.headers,
@@ -234,10 +240,17 @@ fn run(
         Some(abort),
         &mut |status, bytes| {
             if (200..300).contains(&status) {
-                decoder.feed(bytes).into_iter().for_each(&mut *on_event);
+                for event in decoder.feed(bytes) {
+                    let end = matches!(event, Event::Error(_) | Event::Done);
+                    on_event(event);
+                    if end {
+                        return false;
+                    }
+                }
             } else if failure.len() < 64 * 1024 {
                 failure.extend_from_slice(bytes);
             }
+            true
         },
     )?;
     if (200..300).contains(&status) {
@@ -252,11 +265,7 @@ fn run(
 }
 
 /// Send a document and return the status and the reply. Blocks.
-pub fn post(
-    url: &str,
-    headers: &[(String, String)],
-    body: &[u8],
-) -> Result<(u16, Vec<u8>), String> {
+pub fn post(url: &str, headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
     let (status, reply, _) = post_for(url, headers, body, "")?;
     Ok((status, reply))
 }
@@ -269,20 +278,21 @@ pub fn post_for(
     body: &[u8],
     wanted: &str,
 ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+    post_for_abort(url, headers, body, wanted, None)
+}
+
+pub fn post_for_abort(
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    wanted: &str,
+    abort: Option<&Abort>,
+) -> Result<(u16, Vec<u8>, Option<String>), String> {
     let mut reply = Vec::new();
-    let (status, request) = exchange(
-        w!("POST"),
-        url,
-        headers,
-        body.to_vec(),
-        None,
-        &mut |_, bytes| {
-            reply.extend_from_slice(bytes);
-        },
-    )?;
-    let found = (!wanted.is_empty())
-        .then(|| header(&request, wanted))
-        .flatten();
+    let (status, request) = exchange(w!("POST"), url, headers, body.to_vec(), abort, &mut |_, bytes| {
+        reply.extend_from_slice(bytes);
+    })?;
+    let found = (!wanted.is_empty()).then(|| header(&request, wanted)).flatten();
     Ok((status, reply, found))
 }
 
@@ -302,12 +312,7 @@ fn header(request: &Request, name: &str) -> Option<String> {
         .ok()?;
     }
     let length = (size as usize / 2).min(buffer.len());
-    Some(
-        String::from_utf16_lossy(&buffer[..length])
-            .trim()
-            .to_string(),
-    )
-    .filter(|value| !value.is_empty())
+    Some(String::from_utf16_lossy(&buffer[..length]).trim().to_string()).filter(|value| !value.is_empty())
 }
 
 /// Store a document at `url`, replacing what is there. Blocks.
@@ -315,43 +320,23 @@ pub fn put(url: &str, headers: &[(String, String)], body: &[u8]) -> Result<(), S
     document(w!("PUT"), url, headers, body.to_vec()).map(|_| ())
 }
 
-/// Delete a document. Best effort cleanup; the reply body is ignored.
-pub fn delete(url: &str, headers: &[(String, String)]) -> Result<(), String> {
-    document(w!("DELETE"), url, headers, Vec::new()).map(|_| ())
-}
-
-fn document(
-    method: PCWSTR,
-    url: &str,
-    headers: &[(String, String)],
-    payload: Vec<u8>,
-) -> Result<Vec<u8>, String> {
+fn document(method: PCWSTR, url: &str, headers: &[(String, String)], payload: Vec<u8>) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     let (status, _) = exchange(method, url, headers, payload, None, &mut |_, bytes| {
         body.extend_from_slice(bytes);
     })?;
     match status {
         200..=299 => Ok(body),
-        status => Err(llm::describe_failure(
-            status,
-            &String::from_utf8_lossy(&body),
-        )),
+        status => Err(llm::describe_failure(status, &String::from_utf8_lossy(&body))),
     }
 }
 
 /// Fetch a document and return the status and the reply. Blocks.
 pub fn get_status(url: &str, headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
     let mut body = Vec::new();
-    let (status, _) = exchange(
-        w!("GET"),
-        url,
-        headers,
-        Vec::new(),
-        None,
-        &mut |_, bytes| {
-            body.extend_from_slice(bytes);
-        },
-    )?;
+    let (status, _) = exchange(w!("GET"), url, headers, Vec::new(), None, &mut |_, bytes| {
+        body.extend_from_slice(bytes);
+    })?;
     Ok((status, body))
 }
 
@@ -366,13 +351,7 @@ struct ExchangeState {
     events: SyncSender<(u32, u32)>,
 }
 
-unsafe extern "system" fn completed(
-    _handle: *mut c_void,
-    context: usize,
-    status: u32,
-    info: *mut c_void,
-    length: u32,
-) {
+unsafe extern "system" fn completed(_handle: *mut c_void, context: usize, status: u32, info: *mut c_void, length: u32) {
     let state = context as *mut ExchangeState;
     if state.is_null() {
         return;
@@ -385,23 +364,16 @@ unsafe extern "system" fn completed(
         }
         let value = match status {
             WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE => info.cast::<u32>().read_unaligned(),
-            WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
-                info.cast::<WINHTTP_ASYNC_RESULT>().read_unaligned().dwError
-            }
+            WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => info.cast::<WINHTTP_ASYNC_RESULT>().read_unaligned().dwError,
             WINHTTP_CALLBACK_STATUS_READ_COMPLETE => length,
-            WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE
-            | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => 0,
+            WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => 0,
             _ => return,
         };
         let _ = (*state).events.try_send((status, value));
     }
 }
 
-fn wait_for(
-    events: &Receiver<(u32, u32)>,
-    expected: u32,
-    abort: Option<&Abort>,
-) -> Result<u32, String> {
+fn wait_for(events: &Receiver<(u32, u32)>, expected: u32, abort: Option<&Abort>) -> Result<u32, String> {
     let (status, value) = loop {
         if abort.is_some_and(Abort::is_stopped) {
             return Err("请求已停止".into());
@@ -421,9 +393,7 @@ fn wait_for(
         return Err("请求已停止".into());
     }
     match status {
-        WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
-            Err(network(Error::from_hresult(HRESULT::from_win32(value))))
-        }
+        WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => Err(network(Error::from_hresult(HRESULT::from_win32(value)))),
         status if status == expected => Ok(value),
         _ => Err("WinHTTP 返回了意外的请求状态".into()),
     }
@@ -433,12 +403,17 @@ fn network(error: Error) -> String {
     format!("连不上：{}", error.message().trim())
 }
 
-fn open_request(
-    method: PCWSTR,
-    url: &str,
-    headers: &[(String, String)],
-) -> Result<Request, String> {
+fn open_request(method: PCWSTR, url: &str, headers: &[(String, String)]) -> Result<Request, String> {
     unsafe {
+        if !myuri_core::config::valid_endpoint(url) {
+            return Err("无效的 HTTP 地址".into());
+        }
+        if headers
+            .iter()
+            .any(|(key, value)| key.contains(['\r', '\n', ':', '\0']) || value.contains(['\r', '\n', '\0']))
+        {
+            return Err("请求头包含无效字符".into());
+        }
         let wide_url = wide(url);
         let mut host = [0u16; 256];
         let mut path = vec![0u16; wide_url.len()];
@@ -450,10 +425,15 @@ fn open_request(
             dwUrlPathLength: path.len() as u32,
             ..Default::default()
         };
-        WinHttpCrackUrl(&wide_url[..wide_url.len() - 1], 0, &mut parts)
-            .map_err(|_| format!("地址写得不对：{url}"))?;
+        WinHttpCrackUrl(&wide_url[..wide_url.len() - 1], 0, &mut parts).map_err(|_| "地址格式无效".to_string())?;
         let secure = parts.nScheme == WINHTTP_INTERNET_SCHEME_HTTPS;
-        let connection = WinHttpConnect(session(), PCWSTR(host.as_ptr()), parts.nPort, 0);
+        let literal = String::from_utf16_lossy(&host[..parts.dwHostNameLength as usize]);
+        let loopback = literal
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+        crate::privacy::check_connection(loopback)?;
+        let connection = WinHttpConnect(session(loopback), PCWSTR(host.as_ptr()), parts.nPort, 0);
         if connection.is_null() {
             return Err(network(Error::from_win32()));
         }
@@ -475,7 +455,18 @@ fn open_request(
             let _ = WinHttpCloseHandle(connection);
             return Err(network(error));
         }
-        let request = Request { handle, connection };
+        let request = Request { handle, connection, loopback };
+        if loopback || !headers.is_empty() || method.as_wide() != w!("GET").as_wide() {
+            use windows::Win32::Networking::WinHttp::{
+                WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+            };
+            WinHttpSetOption(
+                Some(handle),
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()),
+            )
+            .map_err(network)?;
+        }
         // Resolve, connect, send, and the longest silence allowed mid-reply.
         let _ = WinHttpSetTimeouts(handle, 10_000, 10_000, 30_000, 300_000);
         if !headers.is_empty() {
@@ -484,8 +475,7 @@ fn open_request(
                 .map(|(name, value)| format!("{name}: {value}\r\n"))
                 .collect();
             let lines = wide(&lines);
-            WinHttpAddRequestHeaders(handle, &lines[..lines.len() - 1], WINHTTP_ADDREQ_FLAG_ADD)
-                .map_err(network)?;
+            WinHttpAddRequestHeaders(handle, &lines[..lines.len() - 1], WINHTTP_ADDREQ_FLAG_ADD).map_err(network)?;
         }
         Ok(request)
     }
@@ -501,6 +491,20 @@ fn exchange(
     abort: Option<&Abort>,
     on_bytes: &mut dyn FnMut(u16, &[u8]),
 ) -> Result<(u16, Request), String> {
+    exchange_until(method, url, headers, body, abort, &mut |status, bytes| {
+        on_bytes(status, bytes);
+        true
+    })
+}
+
+fn exchange_until(
+    method: PCWSTR,
+    url: &str,
+    headers: &[(String, String)],
+    body: Vec<u8>,
+    abort: Option<&Abort>,
+    on_bytes: &mut dyn FnMut(u16, &[u8]) -> bool,
+) -> Result<(u16, Request), String> {
     if abort.is_some_and(Abort::is_stopped) {
         return Err("请求已停止".into());
     }
@@ -515,11 +519,7 @@ fn exchange(
     }));
     let context = state as usize;
     unsafe {
-        if let Err(error) = WinHttpSetOption(
-            Some(handle),
-            WINHTTP_OPTION_CONTEXT_VALUE,
-            Some(&context.to_ne_bytes()),
-        ) {
+        if let Err(error) = WinHttpSetOption(Some(handle), WINHTTP_OPTION_CONTEXT_VALUE, Some(&context.to_ne_bytes())) {
             drop(Box::from_raw(state));
             return Err(network(error));
         }
@@ -536,6 +536,10 @@ fn exchange(
             return Err(network(error));
         }
 
+        crate::privacy::check_connection(request.loopback)?;
+        if abort.is_some_and(Abort::is_stopped) {
+            return Err("请求已停止".into());
+        }
         let payload = (length != 0).then(|| (*state).body.as_ptr().cast());
         WinHttpSendRequest(handle, None, payload, length, length, context).map_err(network)?;
         wait_for(&events, WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, abort)?;
@@ -554,6 +558,7 @@ fn exchange(
         )
         .map_err(network)?;
         let status = status as u16;
+        let mut total = 0usize;
         let buffer = (&raw mut (*state).buffer).cast::<u8>();
         loop {
             // Query first so streaming callers get partial SSE chunks promptly.
@@ -568,7 +573,13 @@ fn exchange(
             if read == 0 {
                 break;
             }
-            on_bytes(status, std::slice::from_raw_parts(buffer, read as usize));
+            total = total.saturating_add(read as usize);
+            if total > 128 * 1024 * 1024 {
+                return Err("解压后的响应超过 128 MiB 上限".into());
+            }
+            if !on_bytes(status, std::slice::from_raw_parts(buffer, read as usize)) {
+                break;
+            }
         }
         Ok((status, request))
     }
@@ -600,6 +611,45 @@ mod tests {
             }
         }
         (socket, start, length)
+    }
+
+    #[test]
+    fn accepted_then_disconnected_is_not_submitted_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/submit", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _, n) = serve(listener);
+            let mut request = vec![0; n];
+            socket.read_exact(&mut request).unwrap();
+            socket
+                .get_mut()
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+        });
+        let (send, events) = mpsc::channel();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls = attempts.clone();
+        let _request = stream(
+            Api::ChatCompletions,
+            move |i| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                if i > 0 {
+                    return Ok(None);
+                }
+                Ok(Some(HttpRequest {
+                    url: url.clone(),
+                    headers: vec![],
+                    body: serde_json::json!({"model":"x"}),
+                }))
+            },
+            || Ok(()),
+            move |event| send.send(event).unwrap(),
+        );
+        assert!(matches!(events.recv_timeout(WAIT).unwrap(), Event::Dispatch(_)));
+        assert!(matches!(events.recv_timeout(WAIT).unwrap(),Event::Error(message) if message.contains("未自动重发")));
+        server.join().unwrap();
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        assert!(events.recv_timeout(WAIT).is_err());
     }
 
     #[test]
@@ -657,9 +707,12 @@ mod tests {
             let mut payload = vec![0; length];
             socket.read_exact(&mut payload).unwrap();
             assert_eq!(payload, b"in");
-            socket.get_mut().write_all(
-                b"HTTP/1.1 201 Created\r\nContent-Length: 3\r\nX-Sample: test\r\nConnection: close\r\n\r\nout",
-            ).unwrap();
+            socket
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 201 Created\r\nContent-Length: 3\r\nX-Sample: test\r\nConnection: close\r\n\r\nout",
+                )
+                .unwrap();
         });
         assert_eq!(
             post_for(&url, &[], b"in", "X-Sample"),

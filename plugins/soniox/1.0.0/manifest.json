@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "soniox",
+  "version": "1.0.0",
+  "name": "Soniox",
+  "examples": {
+    "tts": "tts-rt-v2",
+    "asr": "stt-async-v5"
+  },
+  "auth": "bearer",
+  "speech": {
+    "tts": "/tts",
+    "voice": "default",
+    "speed": [
+      0.7,
+      1.3
+    ],
+    "language": true,
+    "alternate": {
+      "when": [
+        "https://api.soniox.com",
+        "https://api.soniox.com/v1"
+      ],
+      "target": "https://tts-rt.soniox.com"
+    },
+    "body": {
+      "text": "$text",
+      "model": "$model",
+      "language": "$detected",
+      "voice": "$voice",
+      "audio_format": "wav",
+      "speed": "$speed"
+    },
+    "upload": "/files",
+    "file": "file",
+    "job": {
+      "start": "/transcriptions",
+      "body": {
+        "model": "$model",
+        "file_id": "$file"
+      },
+      "file_id": "id",
+      "status": "status",
+      "id": "id",
+      "success": [
+        "completed"
+      ],
+      "failure": [
+        "failed",
+        "error",
+        "cancelled",
+        "canceled"
+      ],
+      "poll": "/transcriptions/{id}",
+      "fetch": "/transcriptions/{id}/transcript",
+      "interval_ms": 800
+    },
+    "transcript": [
+      "text",
+      "transcript"
+    ]
+  }
+}

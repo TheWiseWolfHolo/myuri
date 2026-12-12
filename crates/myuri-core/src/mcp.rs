@@ -85,6 +85,9 @@ pub fn parse_servers(source: &str) -> Result<Vec<Server>, String> {
         if file.server[..index].iter().any(|other| other.name == server.name) {
             return Err(format!("有两个服务都叫 \"{}\"", server.name));
         }
+        if !server.url.is_empty() && !crate::config::valid_endpoint(&server.url) {
+            return Err("MCP 地址格式错误".into());
+        }
         if server.command.is_empty() == server.url.is_empty() {
             return Err(format!("服务 \"{}\" 要么写 command，要么写 url，二选一", server.name));
         }
@@ -137,8 +140,16 @@ pub fn list_tools(id: u64, cursor: Option<&str>) -> Value {
     request(id, "tools/list", cursor.map(|cursor| json!({ "cursor": cursor })).unwrap_or_else(|| json!({})))
 }
 
-pub fn call_tool(id: u64, name: &str, arguments: &str) -> Value {
-    let arguments = serde_json::from_str::<Value>(arguments).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+pub fn checked_arguments(schema:&Value, arguments:&str)->Result<Value,String>{
+    if arguments.len()>256*1024 {return Err("工具参数过大".into())}
+    let value=serde_json::from_str::<Value>(arguments).map_err(|_|"工具参数不是有效 JSON")?;
+    if !value.is_object(){return Err("工具参数必须是对象".into())}
+    let validator=jsonschema::validator_for(schema).map_err(|_|"工具参数定义无效或依赖外部引用")?;
+    if !validator.is_valid(&value){return Err("工具参数与服务声明不符，未执行".into())}
+    Ok(value)
+}
+
+pub fn call_tool(id: u64, name: &str, arguments: Value) -> Value {
     request(id, "tools/call", json!({ "name": name, "arguments": arguments }))
 }
 
@@ -152,7 +163,10 @@ pub fn reply(body: &str, id: u64) -> Option<Result<Value, String>> {
     });
     // A pretty-printed body is one message over several lines.
     let whole = serde_json::from_str::<Value>(body.trim()).ok();
-    whole.into_iter().chain(messages).find(|message| message["id"].as_u64() == Some(id)).map(|message| {
+    whole.into_iter().chain(messages).find(|message| message["id"].as_u64()==Some(id) && message.get("method").is_none()).map(|message| {
+        if message.get("result").is_some()==message.get("error").is_some() {
+            return Err("服务返回了无效的 RPC 响应".into());
+        }
         match message.get("error") {
             Some(error) => Err(error["message"].as_str().unwrap_or("服务报了错").to_string()),
             None => Ok(message["result"].clone()),
@@ -226,12 +240,27 @@ fn front_matter(text: &str) -> (BTreeMap<String, String>, &str) {
 
 /// Every skill in `dir`'s skills folder, by name.
 pub fn load_skills(dir: &Path) -> Vec<Skill> {
-    let Ok(entries) = fs::read_dir(dir.join(SKILLS_DIR)) else { return Vec::new() };
+    let root = dir.join(SKILLS_DIR);
+    let Ok(meta) = fs::symlink_metadata(&root) else { return Vec::new() };
+    if !meta.is_dir() || meta.is_symlink() {return Vec::new();}
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {return Vec::new();}
+    }
+    let Ok(entries) = fs::read_dir(&root) else { return Vec::new() };
     let mut skills: Vec<Skill> = entries
         .flatten()
         .filter_map(|entry| {
             let folder = entry.path();
-            let text = fs::read_to_string(folder.join("SKILL.md")).ok()?;
+            let meta = fs::symlink_metadata(&folder).ok()?;
+            if !meta.is_dir() || meta.is_symlink() {return None;}
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {return None;}
+            }
+            let text = String::from_utf8(crate::backup::read_bounded(&folder.join("SKILL.md"),1024*1024).ok()?).ok()?;
             let (fields, body) = front_matter(&text);
             let fallback = folder.file_name()?.to_string_lossy().into_owned();
             Some(Skill {
@@ -283,7 +312,7 @@ pub fn read_skill(skills: &[Skill], arguments: &str) -> Result<String, String> {
     let wanted = serde_json::from_str::<Value>(arguments).ok().and_then(|value| value["name"].as_str().map(str::to_string));
     let skill = wanted.as_ref().and_then(|name| skills.iter().find(|skill| &skill.name == name));
     match skill {
-        Some(skill) => Ok(format!("{}\n\n(Files of this skill are in {})", skill.body, skill.folder.display())),
+        Some(skill) => Ok(skill.body.clone()),
         None => Err(format!("没有叫 {} 的技能", wanted.unwrap_or_default())),
     }
 }
@@ -310,6 +339,16 @@ mod tests {
     }
 
     #[test]
+    fn reverse_requests_cannot_complete_a_call_with_the_same_id(){
+        let ping=r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+        assert!(reply(ping,7).is_none());
+        assert_eq!(reply(&format!("{ping}\n{{\"id\":7,\"result\":42}}"),7),Some(Ok(json!(42))));
+        for msg in [r#"{"id":7}"#,r#"{"id":7,"error":{},"result":null}"#] {
+            assert!(matches!(reply(msg,7),Some(Err(_))));
+        }
+    }
+
+    #[test]
     fn replies_are_found_in_plain_and_streamed_bodies() {
         let plain = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[]}}";
         assert_eq!(reply(plain, 2), Some(Ok(json!({ "tools": [] }))));
@@ -332,7 +371,12 @@ mod tests {
         assert_eq!(tools[1].0.schema["type"], "object");
         assert_eq!(server_of("web__get_page"), Some("web"));
         assert_eq!(tool_name("s", &"x".repeat(80)).len(), 64);
-        assert_eq!(call_tool(1, "get.page", "not json")["params"]["arguments"], json!({}));
+        let schema=json!({"type":"object","required":["url"],"properties":{"url":{"type":"string"}}});
+        for invalid in ["not json","null","[]","{}","{\"url\":1}"] {
+            assert!(checked_arguments(&schema,invalid).is_err());
+        }
+        let args=checked_arguments(&schema,r#"{"url":"test"}"#).unwrap();
+        assert_eq!(call_tool(1,"get.page",args)["params"]["arguments"]["url"],"test");
     }
 
     #[test]

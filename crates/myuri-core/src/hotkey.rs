@@ -41,6 +41,14 @@ pub fn parse(binding: &str) -> Result<Option<Hotkey>, String> {
     if modifiers == 0 && !is_function_key {
         return Err(format!("快捷键 \"{binding}\" 至少要带一个 Ctrl、Alt、Shift 或 Win"));
     }
+    if modifiers == MOD_SHIFT && ((0x30..=0x5A).contains(&vk) || vk == 0x20 || vk >= 0xBA) {
+        return Err(format!("快捷键 \"{binding}\" 会拦截正常输入，请加 Ctrl、Alt 或 Win"));
+    }
+    if (modifiers == MOD_CTRL && matches!(vk, 0x43 | 0x2D))
+        || (modifiers == (MOD_CTRL | MOD_SHIFT) && vk == 0x43)
+    {
+        return Err(format!("快捷键 \"{binding}\" 与复制选区的按键冲突"));
+    }
     Ok(Some(Hotkey { modifiers, vk }))
 }
 
@@ -88,9 +96,69 @@ fn key_code(key: &str) -> Option<u32> {
     })
 }
 
+/// Optional per-executable restrictions. A rule can turn off a route, but
+/// cannot undo a global exclusion, terminal guard or browser guard.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppRule {
+    pub exe: String,
+    pub deny_read: bool,
+    pub disable_gesture: bool,
+    pub no_copy: bool,
+    pub no_ctrl_c: bool,
+    pub no_uia: bool,
+    pub hold_ms: Option<u64>,
+    pub move_tolerance: Option<i32>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppRules {
+    #[serde(default)]
+    app: Vec<AppRule>,
+}
+
+impl AppRules {
+    pub fn parse(source: &str) -> Result<Self, String> {
+        let mut rules: Self = toml::from_str(source.trim_start_matches('\u{feff}'))
+            .map_err(|_| "app-rules.toml 格式无效")?;
+        let mut seen = std::collections::BTreeSet::new();
+        for rule in &mut rules.app {
+            rule.exe = rule.exe.trim().to_lowercase();
+            if !rule.exe.ends_with(".exe") || rule.exe.len() <= 4 ||
+                rule.exe.contains(['/', '\\', ':', '?', '*', '\0']) || !seen.insert(rule.exe.clone()) {
+                return Err("app-rules.toml 中请填写唯一的 exe 文件名".into());
+            }
+            if rule.hold_ms.is_some_and(|ms| !(100..=3000).contains(&ms))
+                || rule.move_tolerance.is_some_and(|px| !(0..=100).contains(&px)) {
+                return Err("app-rules.toml 的按压时长或移动容差超出范围".into());
+            }
+        }
+        Ok(rules)
+    }
+
+    pub fn for_app(&self, exe: &str) -> AppRule {
+        self.app.iter().find(|rule| rule.exe == exe).cloned().unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_rules_do_not_accept_permission_grants() {
+        let rules = AppRules::parse("[[app]]\nexe='Sample.EXE'\nno_copy=true\nhold_ms=350").unwrap();
+        assert!(rules.for_app("sample.exe").no_copy);
+        assert_eq!(rules.for_app("other.exe"), AppRule::default());
+        for bad in [
+            "[[app]]\nexe='*'", "[[app]]\nexe='code.exe'\nallow_ctrl_c=true",
+            "[[app]]\nexe='code.exe'\n[[app]]\nexe='CODE.EXE'",
+            "[[app]]\nexe='foo.exe'\nmove_tolerance=101"
+        ] {
+            assert!(AppRules::parse(bad).is_err());
+        }
+    }
 
     #[test]
     fn parses_common_bindings() {
@@ -123,5 +191,9 @@ mod tests {
         assert!(parse("F25").is_err());
         // A bare letter would swallow ordinary typing.
         assert!(parse("A").is_err());
+        assert!(parse("Shift+A").is_err());
+        assert!(parse("Ctrl+C").is_err());
+        assert!(parse("Ctrl+Insert").is_err());
+        assert!(parse("Ctrl+Shift+C").is_err());
     }
 }
