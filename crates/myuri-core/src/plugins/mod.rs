@@ -41,7 +41,10 @@ pub fn initialize(shipped: PathBuf, profile: PathBuf) {
 fn roots() -> &'static Roots {
     ROOTS.get_or_init(|| Roots {
         // Library consumers and isolated tests have no user profile.
+        #[cfg(any(test, debug_assertions))]
         shipped: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins"),
+        #[cfg(not(any(test, debug_assertions)))]
+        shipped: PathBuf::from("plugins"),
         profile: None,
     })
 }
