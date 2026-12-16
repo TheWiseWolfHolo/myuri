@@ -32,7 +32,7 @@ use crate::win::wide;
 use crate::{autostart, config_dir};
 
 // Only these two entry points are needed for session lock notifications.
-#[link(name="Wtsapi32")]
+#[link(name = "wtsapi32")]
 unsafe extern "system" {
     fn WTSRegisterSessionNotification(hwnd: HWND, flags:u32)->i32;
     fn WTSUnRegisterSessionNotification(hwnd: HWND)->i32;
