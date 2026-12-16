@@ -1,20 +1,30 @@
-//! Selection capture starts after an explicit invocation. Clipboard and
-//! blank actions never pass through the selection path.
+//! Capture worker: reads the current selection or recent clipboard content
+//! while disturbing the system as little as possible.
+//!
+//! 1. File Explorer and the desktop are asked for their selected files.
+//! 2. UI Automation reads the selection outright where asking is free.
+//! 3. A picture copied moments ago (`FRESH_IMAGE_MS`) is offered ahead of
+//!    sending a copy shortcut.
+//! 4. Otherwise a copy shortcut is sent, read and the clipboard restored under
+//!    one lock; a late reply is undone for another 1.5 s (`LATE_COPY_MS`).
+//! 5. With nothing selected, a recent copy (`clipboard_recent_secs`) or an
+//!    active clipboard image stands in.
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::DataExchange::{AddClipboardFormatListener, CountClipboardFormats};
 use windows::Win32::System::Threading::{GetCurrentThreadId, INFINITE};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GA_PARENT, GUITHREADINFO, GetAncestor, GetGUIThreadInfo,
     GetWindowThreadProcessId, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_NOREMOVE,
     GetForegroundWindow, PM_REMOVE, PeekMessageW, PostThreadMessageW, QS_ALLINPUT, WM_APP,
-    WindowFromPoint,
+    WM_CLIPBOARDUPDATE, WindowFromPoint,
 };
 use windows::core::w;
 
@@ -25,12 +35,20 @@ use myuri_core::hotkey::AppRules;
 use crate::applog::{debug, info};
 use crate::clipboard;
 use crate::events::{Temporary, UiMsg, UiSender};
-use crate::keys::{self, Chord, last_input};
+use crate::keys::{self, Chord};
 use crate::shell;
 use crate::uia::{Selection, Uia};
 use crate::win::{self, WindowInfo};
 
 const WM_WAKE: u32 = WM_APP + 1;
+/// A press must last this long before its selection is read ahead of the
+/// panel. Ordinary clicks are shorter, so they cost nothing.
+const READ_AHEAD_MS: u64 = 120;
+/// A picture copied this recently is offered without first trying a copy
+/// shortcut.
+const FRESH_IMAGE_MS: u64 = 5_000;
+/// How long a copy shortcut that went unanswered is still watched.
+const LATE_COPY_MS: u64 = 1_500;
 
 pub enum Content {
     Text(String),
@@ -281,6 +299,7 @@ impl Captured {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaptureSettings {
     pub wait: Duration,
+    pub recent: Duration,
     pub ctrl_c_fallback: bool,
     pub never_ctrl_c: Vec<String>,
     pub exclude: Vec<String>,
@@ -292,6 +311,7 @@ impl From<&config::Settings> for CaptureSettings {
         Self {
             exclude: profile.gesture.exclude.clone(),
             wait: Duration::from_millis(settings.clipboard_wait_ms),
+            recent: Duration::from_secs(settings.clipboard_recent_secs),
             ctrl_c_fallback: settings.ctrl_c_fallback,
             never_ctrl_c: settings.never_ctrl_c.clone(),
         }
@@ -299,12 +319,13 @@ impl From<&config::Settings> for CaptureSettings {
 }
 
 /// Foreground process metadata is prepared independently of physical presses.
-/// No selection, clipboard data or UI Automation is touched on that path.
 enum Msg {
-    Prepare { hwnd: isize, pid: u32, observed: Temporary },
+    Prepare { hwnd: isize, pid: u32 },
+    Press { id: u64, target: WindowInfo, pos: Pos },
+    CancelPress { id: u64 },
     RefreshRules,
-    Resolve { id: u64, target: WindowInfo, pos: Option<Pos> },
-    Clipboard { id: u64, version: u32 },
+    Resolve { id: u64, target: Option<WindowInfo>, fallback_hwnd: isize, pos: Option<Pos> },
+    Clipboard { id: u64 },
     Settings(CaptureSettings),
     Quit,
 }
@@ -332,17 +353,16 @@ impl CaptureHandle {
     pub fn prepare(&self, hwnd: HWND) {
         let pid = win::window_pid(hwnd);
         if pid != 0 && pid != std::process::id() {
-            self.send(Msg::Prepare { hwnd: hwnd.0 as isize, pid, observed: Temporary::new() });
+            self.send(Msg::Prepare { hwnd: hwnd.0 as isize, pid });
         }
     }
 
-    pub fn permits_recall(&self, hwnd: HWND, exclude: &[String]) -> bool {
-        if !self.allowed() { return false; }
-        let pid = win::window_pid(hwnd);
-        pid == std::process::id() || self.shared.foreground.try_read().is_ok_and(|info| {
-            info.as_ref().is_some_and(|info| info.handle() == hwnd && info.pid == pid
-                && !info.rule.deny_read && !exclude.contains(&info.exe))
-        })
+    pub fn press(&self, id: u64, target: WindowInfo, pos: Pos) {
+        self.send(Msg::Press { id, target, pos });
+    }
+
+    pub fn cancel_press(&self, id: u64) {
+        self.send(Msg::CancelPress { id });
     }
 
     pub fn target(&self, hwnd: HWND) -> Option<WindowInfo> {
@@ -350,7 +370,7 @@ impl CaptureHandle {
         if target.handle() != hwnd || target.pid != win::window_pid(hwnd) {
             return None;
         }
-        target.focus = win::focused(hwnd)?;
+        target.focus = win::focused(hwnd).unwrap_or(0);
         Some(target)
     }
 
@@ -375,7 +395,10 @@ impl CaptureHandle {
     }
 
     pub fn begin(&self) -> u64 {
-        let id = Temporary::new().0;
+        self.begin_id(Temporary::new().0)
+    }
+
+    pub fn begin_id(&self, id: u64) -> u64 {
         self.disarm();
         self.shared.active.store(id, Ordering::Release);
         id
@@ -410,13 +433,13 @@ impl CaptureHandle {
             && self.shared.moved.load(Ordering::Acquire) == id
     }
 
-    pub fn resolve(&self, id: u64, target: WindowInfo, pos: Option<Pos>) {
-        self.send(Msg::Resolve { id, target, pos });
+    pub fn resolve(&self, id: u64, target: Option<WindowInfo>, fallback_hwnd: isize, pos: Option<Pos>) {
+        self.send(Msg::Resolve { id, target, fallback_hwnd, pos });
     }
 
     pub fn clipboard(&self, id: u64) {
         if self.active() == id {
-            self.send(Msg::Clipboard { id, version: clipboard::sequence() });
+            self.send(Msg::Clipboard { id });
         }
     }
 
@@ -451,21 +474,50 @@ pub fn spawn(settings: CaptureSettings, ui: UiSender) -> CaptureHandle {
             let _ = ready_tx.send(GetCurrentThreadId());
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let window = win::message_window(w!("MyuriCapture"), window_proc);
-            Worker { settings, ui, window, uia: None, shared: worker_state, rules: None }.run(rx);
+            OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+            if AddClipboardFormatListener(window).is_err() {
+                info!("capture: cannot watch the clipboard; recent copies will not be offered");
+            }
+            Worker {
+                settings,
+                ui,
+                window,
+                uia: None,
+                shared: worker_state,
+                rules: None,
+                waiting: None,
+                ahead: None,
+                late: None,
+            }
+            .run(rx);
         })
         .expect("spawn capture thread");
     CaptureHandle { tx, thread_id: ready_rx.recv().expect("capture thread start"), shared }
 }
 
+/// When another program last changed the clipboard, on the `now_ms` clock.
+static CHANGED_AT: AtomicU64 = AtomicU64::new(u64::MAX);
+/// The clipboard sequence number right after this program last wrote to it.
+static OWN_SEQUENCE: AtomicU32 = AtomicU32::new(0);
+/// Set while this program is copying and restoring.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM,
 ) -> LRESULT {
+    if message == WM_CLIPBOARDUPDATE {
+        if !BUSY.load(Ordering::Relaxed)
+            && clipboard::sequence() != OWN_SEQUENCE.load(Ordering::Relaxed)
+        {
+            CHANGED_AT.store(win::now_ms(), Ordering::Relaxed);
+        }
+        return LRESULT(0);
+    }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-fn wait(timeout_ms: u32) {
+fn pump() {
     unsafe {
-        MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_REMOVE).as_bool() {
             if msg.message != WM_WAKE {
@@ -475,6 +527,30 @@ fn wait(timeout_ms: u32) {
     }
 }
 
+/// The clipboard is as this program left it. Note where it stands, and heed
+/// the changes other programs make from here on.
+fn release_clipboard() {
+    OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+    // Drain any WM_CLIPBOARDUPDATE posted by our own restore while BUSY is still set.
+    pump();
+    OWN_SEQUENCE.store(clipboard::sequence(), Ordering::Relaxed);
+    BUSY.store(false, Ordering::Relaxed);
+}
+
+fn wait(timeout_ms: u32) {
+    unsafe {
+        MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
+    pump();
+}
+
+/// A copy shortcut that had not been answered when its wait ran out.
+struct Late {
+    snapshot: clipboard::Snapshot,
+    before: u32,
+    until: u64,
+}
+
 struct Worker {
     settings: CaptureSettings,
     ui: UiSender,
@@ -482,6 +558,12 @@ struct Worker {
     uia: Option<Uia>,
     rules: Option<AppRules>,
     shared: Arc<Shared>,
+    /// A press under way: its id, target window, pointer position, and read-ahead due time.
+    waiting: Option<(u64, WindowInfo, Pos, u64)>,
+    /// The selection read ahead for a press.
+    ahead: Option<(u64, Selection)>,
+    /// A copy shortcut whose answer may still arrive.
+    late: Option<Late>,
 }
 
 pub(crate) fn host_rules() -> Result<AppRules, String> {
@@ -499,36 +581,37 @@ pub(crate) fn host_rules() -> Result<AppRules, String> {
 impl Worker {
     fn prepare_current(&self) {
         let hwnd = unsafe { GetForegroundWindow() };
-        self.prepare(hwnd, win::window_pid(hwnd), Temporary::new());
+        self.prepare(hwnd, win::window_pid(hwnd));
     }
 
-    fn prepare(&self, hwnd: HWND, pid: u32, observed: Temporary) {
+    fn describe_allowed(&self, hwnd: HWND, pid: u32) -> Option<WindowInfo> {
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let rules = self.rules.as_ref()?;
+        let mut info = win::describe_window(hwnd)?;
+        if info.pid != pid {
+            return None;
+        }
+        info.rule = rules.for_app(&info.exe);
+        if info.rule.deny_read || self.settings.exclude.contains(&info.exe) {
+            return None;
+        }
+        info.focus = win::focused(hwnd).unwrap_or(0);
+        Some(info)
+    }
+
+    fn prepare(&self, hwnd: HWND, pid: u32) {
         if pid == 0 || pid == std::process::id() { return; }
-        // Only process metadata. Even a brief visit to an excluded app ends
-        // the preceding sequence. Never cache a stale target for selection.
         let current = || hwnd == unsafe { GetForegroundWindow() } && pid == win::window_pid(hwnd);
+        if !current() { return; }
         let info = self.rules.as_ref().and_then(|rules| {
-            if !current() { return None; }
             let mut info = win::describe_window(hwnd)?;
             if info.pid != pid { return None; }
             info.rule = rules.for_app(&info.exe);
             Some(info)
         });
-        let restricted = if let Some(target) = &info {
-            target.rule.deny_read || self.settings.exclude.contains(&target.exe)
-        } else {
-            let exe = win::inspect_process(pid).exe;
-            self.settings.exclude.contains(&exe)
-                || self.rules.as_ref().is_none_or(|rules| rules.for_app(&exe).deny_read)
-        };
-        if restricted {
-            observed.revoke_through();
-            self.ui.send(UiMsg::Restricted);
-        }
         if !current() { return; }
-        if restricted || info.is_none() {
-            self.shared.session.fetch_add(1, Ordering::AcqRel);
-        }
         if let Ok(mut store) = self.shared.foreground.write() {
             *store = info;
         }
@@ -551,29 +634,63 @@ impl Worker {
         }
     }
 
+    fn next_timeout(&self) -> u32 {
+        let now = win::now_ms();
+        let due = [
+            self.waiting.as_ref().map(|(_, _, _, due)| *due),
+            self.late.as_ref().map(|late| late.until),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        match due {
+            Some(at) => at.saturating_sub(now).min(u64::from(u32::MAX - 1)) as u32,
+            None => INFINITE,
+        }
+    }
+
     fn run(mut self, rx: Receiver<Msg>) {
         self.reload_rules();
         loop {
-            wait(INFINITE);
+            wait(self.next_timeout());
+            self.settle_late(false);
             while let Ok(message) = rx.try_recv() {
                 let begin = Instant::now();
                 let (id, result) = match message {
-                    Msg::Prepare { hwnd, pid, observed } => {
-                        self.prepare(HWND(hwnd as _), pid, observed);
+                    Msg::Prepare { hwnd, pid } => {
+                        self.prepare(HWND(hwnd as _), pid);
+                        continue;
+                    }
+                    Msg::Press { id, target, pos } => {
+                        self.ahead = None;
+                        self.waiting = Some((id, target, pos, win::now_ms() + READ_AHEAD_MS));
+                        continue;
+                    }
+                    Msg::CancelPress { id } => {
+                        if self.waiting.as_ref().is_some_and(|(w, ..)| *w == id) {
+                            self.waiting = None;
+                        }
+                        if self.ahead.as_ref().is_some_and(|(a, _)| *a == id) {
+                            self.ahead = None;
+                        }
                         continue;
                     }
                     Msg::RefreshRules => {
                         self.reload_rules();
                         continue;
                     }
-                    Msg::Clipboard { id, .. } if self.live(id) && self.rules.is_none() => {
+                    Msg::Clipboard { id } if self.live(id) && self.rules.is_none() => {
                         (id, Err("应用规则无效，已暂停捕获"))
                     }
-                    Msg::Resolve { id, target, pos } if self.live(id) => {
-                        (id, self.read_selection(id, &target, pos))
+                    Msg::Resolve { id, target, fallback_hwnd, pos } if self.live(id) => {
+                        self.waiting = None;
+                        self.settle_late(false);
+                        let ahead = self.ahead.take().filter(|(read, _)| *read == id).map(|(_, s)| s);
+                        (id, self.resolve_capture(id, target, fallback_hwnd, pos, ahead))
                     }
-                    Msg::Clipboard { id, version } if self.live(id) => {
-                        (id, clipboard::read_explicit(self.window, version)
+                    Msg::Clipboard { id } if self.live(id) => {
+                        self.settle_late(false);
+                        (id, clipboard::read_explicit(self.window)
                             .map(|content| Captured::new(content, Origin::Clipboard)))
                     }
                     Msg::Resolve { .. } | Msg::Clipboard { .. } => continue,
@@ -583,12 +700,25 @@ impl Worker {
                         if changed { self.prepare_current(); }
                         continue;
                     }
-                    Msg::Quit => return,
+                    Msg::Quit => {
+                        self.settle_late(true);
+                        return;
+                    }
                 };
                 if self.live(id) {
                     let capture = result.unwrap_or_else(Captured::failed);
                     debug!("capture: request {id}: {} in {} ms", capture.describe(), begin.elapsed().as_millis());
                     self.ui.send(UiMsg::Captured { press: id, capture });
+                }
+            }
+            if let Some((press, target, pos, _)) =
+                self.waiting.take_if(|(_, _, _, due)| win::now_ms() >= *due)
+            {
+                if !target.rule.deny_read && !target.rule.no_uia && !target.is_password_focused() {
+                    let chain = focus_chain(&target);
+                    if !is_web_context(&target, Some(pos), &chain) {
+                        self.ahead = Some((press, self.uia_selection(Some(pos))));
+                    }
                 }
             }
         }
@@ -599,133 +729,276 @@ impl Worker {
             && !Temporary(id).revoked()
     }
 
-    fn read_selection(
-        &mut self, id: u64, target: &WindowInfo, pos: Option<Pos>,
-    ) -> Result<Captured, &'static str> {
-        let changed = "原选区已变化，请重新选择";
-        if target.rule.deny_read || !self.rules.as_ref().is_some_and(|r| r.for_app(&target.exe) == target.rule) {
-            return Err("此应用禁止读取或规则已变化");
+    fn uia_selection(&mut self, pos: Option<Pos>) -> Selection {
+        if self.uia.is_none() {
+            self.uia = Uia::new();
         }
-        if !self.live(id) || !target.still_focused() {
-            return Err(changed);
+        self.uia.as_ref().map_or(Selection::Unsupported, |uia| uia.selection(pos))
+    }
+
+    fn resolve_capture(
+        &mut self,
+        id: u64,
+        target: Option<WindowInfo>,
+        fallback_hwnd: isize,
+        pos: Option<Pos>,
+        ahead: Option<Selection>,
+    ) -> Result<Captured, &'static str> {
+        let resolved_target = match target {
+            Some(t) => Some(t),
+            None if fallback_hwnd != 0 => {
+                let hwnd = HWND(fallback_hwnd as _);
+                let pid = win::window_pid(hwnd);
+                self.describe_allowed(hwnd, pid)
+            }
+            None => None,
+        };
+        if let Some(target) = &resolved_target {
+            if let Some(mut captured) = self.read_selection(id, target, pos, ahead)? {
+                captured.source = Some(target.clone());
+                return Ok(captured);
+            }
+        }
+        if let Some(content) = self.fallback_clipboard() {
+            return Ok(Captured::new(content, Origin::Clipboard));
+        }
+        Ok(Captured::default())
+    }
+
+    fn read_selection(
+        &mut self,
+        id: u64,
+        target: &WindowInfo,
+        pos: Option<Pos>,
+        ahead: Option<Selection>,
+    ) -> Result<Option<Captured>, &'static str> {
+        if target.rule.deny_read {
+            return Err("此应用禁止读取");
+        }
+        if target.is_password_focused() {
+            return Err("此控件不允许读取");
         }
         let chain = focus_chain(target);
         let web = is_web_context(target, pos, &chain);
         let selected = |content| Captured::new(content, Origin::Selection);
+
         // Explorer exposes the selected files without needing UIA or a copy.
-        let mut captured = if shell::is_file_view(target) && !is_edit(&chain) {
-            let (files, incomplete) = shell::selected_files(target).ok_or("无法读取所选文件")?;
-            if files.is_empty() {
-                return Err(if incomplete { "无法读取所选文件" } else { "没有选中文件" });
-            }
-            if !self.live(id) || !target.still_focused() {
-                return Err(changed);
-            }
-            if !incomplete && files.len() == 1 && let Some(image) = clipboard::load_image_file(&files[0]) {
-                selected(Content::Image(image))
-            } else {
+        if shell::is_file_view(target) && !is_edit(&chain) {
+            if let Some((files, incomplete)) = shell::selected_files(target)
+                && !files.is_empty()
+            {
+                if !incomplete && files.len() == 1
+                    && let Some(image) = clipboard::load_image_file(&files[0])
+                {
+                    return Ok(Some(selected(Content::Image(image))));
+                }
                 let mut capture = selected(Content::Files(files));
                 if incomplete {
                     capture.issue = Some("只读到部分文件，请核对范围");
                 }
-                capture
+                return Ok(Some(capture));
             }
+            return Ok(None);
+        }
+
+        let selection = if let Some(selection) = ahead {
+            selection
+        } else if web || target.rule.no_uia {
+            Selection::Unsupported
         } else {
-            let selection = if web {
-                Selection::Unsupported
-            } else if target.rule.no_uia {
-                return Err("此应用已停用自动取词，请手动复制");
-            } else {
-                if self.uia.is_none() {
-                    self.uia = Uia::new();
-                }
-                if !self.live(id) || !target.still_focused() {
-                    return Err(changed);
-                }
-                self.uia.as_ref().map_or(Selection::Unsupported, |uia| uia.selection(target, pos))
-            };
-            match selection {
-                Selection::Text { text, ranges, incomplete } => Captured {
+            self.uia_selection(pos)
+        };
+        match selection {
+            Selection::Text { text, ranges, incomplete } => {
+                return Ok(Some(Captured {
                     content: Some((Content::Text(text), Origin::Selection)),
                     issue: incomplete.then_some("选区不完整，请核对后再发送"),
                     ranges,
                     source: None,
-                },
-                Selection::Protected => return Err("此控件不允许读取"),
-                Selection::Failed => return Err("未能核对选区，请手动复制"),
-                Selection::Empty => return Err("没有选中文字"),
-                Selection::Unsupported => {
-                    if target.rule.no_copy { return Err("此应用已禁用模拟复制"); }
-                    let mut chord = chord_for(&target.exe, &chain, &self.settings)
-                        .ok_or("请主动选择剪贴板内容")?;
-                    if target.rule.no_ctrl_c && chord == Chord::CtrlInsertThenC {
-                        chord = Chord::CtrlInsert;
-                    }
-                    selected(self.copy(id, target, chord)?)
-                }
+                }));
             }
-        };
-        if !self.live(id) || !target.still_focused() {
-            return Err(changed);
+            Selection::Protected => return Err("此控件不允许读取"),
+            // The program says nothing is selected. Believe it instead of
+            // sending a copy shortcut, and let recent clipboard stand in.
+            Selection::Empty => return Ok(None),
+            Selection::Unsupported => {}
         }
-        captured.source = Some(target.clone());
-        Ok(captured)
+
+        if let Some(picture) = self.fresh_clipboard_image() {
+            return Ok(Some(Captured::new(picture, Origin::Clipboard)));
+        }
+
+        if target.rule.no_copy {
+            return Ok(None);
+        }
+        let Some(mut chord) = chord_for(&target.exe, &chain, &self.settings) else {
+            return Ok(None);
+        };
+        if target.rule.no_ctrl_c && chord == Chord::CtrlInsertThenC {
+            chord = Chord::CtrlInsert;
+        }
+        Ok(self.copy(id, target, chord)?.map(selected))
     }
 
-    fn copy(&self, id: u64, target: &WindowInfo, chord: Chord) -> Result<Content, &'static str> {
-        const CHANGED: &str = "输入目标已变化，请重新选择";
+    /// A picture another program put on the clipboard moments ago, when a
+    /// picture is what the clipboard mainly holds.
+    fn fresh_clipboard_image(&self) -> Option<Content> {
+        if self.settings.recent.is_zero() {
+            return None;
+        }
+        let changed = CHANGED_AT.load(Ordering::Relaxed);
+        if !changed_within(changed, win::now_ms(), FRESH_IMAGE_MS) {
+            return None;
+        }
+        clipboard::read_clipboard_image_if_primary(self.window)
+    }
+
+    /// Fallback to the clipboard when nothing is selected: recent copies of any
+    /// kind within `clipboard_recent_secs`, plus an active clipboard image even
+    /// past that short window or copied before Myuri started.
+    fn fallback_clipboard(&self) -> Option<Content> {
+        if self.settings.recent.is_zero() {
+            return None;
+        }
+        let changed = CHANGED_AT.load(Ordering::Relaxed);
+        let now = win::now_ms();
+        if accept_clipboard_fallback(ContentKind::Text, changed, now, self.settings.recent) {
+            return clipboard::read(self.window, false);
+        }
+        clipboard::read_clipboard_image_if_primary(self.window)
+    }
+
+    fn wait_sequence_change(&self, before: u32, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while clipboard::sequence() == before {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            wait(left.as_millis().clamp(1, 8) as u32);
+        }
+        true
+    }
+
+    fn copy(&mut self, id: u64, target: &WindowInfo, chord: Chord) -> Result<Option<Content>, &'static str> {
+        // An earlier shortcut may have been answered in the meantime.
+        self.settle_late(true);
         if !keys::modifiers_released(Duration::from_millis(300), || self.live(id)) {
-            return Err("请松开修饰键后重试");
+            return if self.live(id) { Err("请松开修饰键后重试") } else { Ok(None) };
         }
         if !self.live(id) || !target.still_focused() {
-            return Err(CHANGED);
+            return Ok(None);
         }
-        let mut input = last_input().ok_or(CHANGED)?;
-        let snapshot = clipboard::snapshot(self.window).map_err(|reason| {
-            info!("capture: cannot borrow clipboard ({reason})");
-            "无法安全借用剪贴板，请手动复制"
-        })?;
-        let stages: &[(Chord, Duration)] = if chord == Chord::CtrlInsertThenC {
-            let first = (self.settings.wait / 2).min(Duration::from_millis(90));
-            &[(Chord::CtrlInsert, first), (Chord::CtrlC, self.settings.wait - first)]
-        } else {
-            &[(chord, self.settings.wait)]
+        let snapshot = match clipboard::snapshot(self.window) {
+            Ok(snapshot) => snapshot,
+            Err(reason) => {
+                info!("capture: the clipboard cannot be set aside ({reason}); no copy shortcut sent");
+                return Ok(None);
+            }
         };
-        for &(stroke, timeout) in stages {
-            // A delayed first reply must never trigger another injection.
-            if !self.live(id) || !target.still_focused() || last_input() != Some(input)
-                || clipboard::sequence() != snapshot.before
-                || !keys::modifiers_released(Duration::ZERO, || self.live(id))
-            {
-                return Err(CHANGED);
+        BUSY.store(true, Ordering::Relaxed);
+        let before = clipboard::sequence();
+        let mut sent_any = false;
+        let changed = match chord {
+            Chord::CtrlInsertThenC => {
+                let stage1 = (self.settings.wait / 2)
+                    .min(Duration::from_millis(90))
+                    .max(Duration::from_millis(25));
+                if keys::send(Chord::CtrlInsert) {
+                    sent_any = true;
+                }
+                if self.wait_sequence_change(before, stage1) {
+                    true
+                } else if self.live(id) && target.still_focused() {
+                    let stage2 = self
+                        .settings
+                        .wait
+                        .saturating_sub(stage1)
+                        .max(Duration::from_millis(60));
+                    if keys::send(Chord::CtrlC) {
+                        sent_any = true;
+                    }
+                    self.wait_sequence_change(before, stage2)
+                } else {
+                    false
+                }
             }
-            input = keys::send(stroke, input, || {
-                self.live(id) && unsafe { GetForegroundWindow() } == target.handle()
-                    && win::focused(target.handle()) == Some(target.focus)
-            })?;
-            let deadline = Instant::now() + timeout;
-            loop {
-                if !self.live(id) || last_input() != Some(input) {
-                    return Err(CHANGED);
+            other => {
+                if keys::send(other) {
+                    sent_any = true;
                 }
-                let observed = clipboard::sequence();
-                if observed != snapshot.before {
-                    let raw = clipboard::take_copy(self.window, snapshot, observed, target, || {
-                        self.live(id) && target.still_focused() && last_input() == Some(input)
-                    })?;
-                    return raw.and_then(clipboard::RawCapture::into_content).ok_or("选区为空、过大或格式不支持");
-                }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    break;
-                }
-                wait(remaining.as_millis().clamp(1, 8) as u32);
+                self.wait_sequence_change(before, self.settings.wait)
+            }
+        };
+        if !changed {
+            if sent_any {
+                // The program may still answer once the wait is over. Watch a
+                // little longer so a late copy is undone cleanly.
+                self.late = Some(Late { snapshot, before, until: win::now_ms() + LATE_COPY_MS });
+            } else {
+                release_clipboard();
+            }
+            return Ok(None);
+        }
+        // A program may empty the clipboard first and fill it a moment later.
+        let settle = Instant::now() + Duration::from_millis(60);
+        while unsafe { CountClipboardFormats() } == 0 && Instant::now() < settle {
+            wait(5);
+        }
+        let (raw, mut restored) = clipboard::read_and_restore(self.window, &snapshot);
+        if !restored {
+            restored = clipboard::restore(self.window, &snapshot);
+        }
+        if !restored {
+            info!("capture: could not put the clipboard back");
+        }
+        release_clipboard();
+        Ok(raw.and_then(clipboard::RawCapture::into_content))
+    }
+
+    /// Deal with a copy shortcut that was not answered in time. If the
+    /// program has answered since, restore the user's previous clipboard.
+    fn settle_late(&mut self, end: bool) {
+        let Some(late) = self.late.take_if(|late| {
+            end || clipboard::sequence() != late.before || win::now_ms() >= late.until
+        }) else {
+            return;
+        };
+        if clipboard::sequence() != late.before {
+            if clipboard::restore(self.window, &late.snapshot) {
+                debug!("capture: a copy that arrived after the wait was undone");
+            } else {
+                info!("capture: could not put the clipboard back");
             }
         }
-        // A later write cannot be attributed to this request, even from the
-        // same application. Never monitor or undo it.
-        Err("未读到选区，可手动复制后使用剪贴板")
+        release_clipboard();
     }
+}
+
+/// Whether clipboard content of `kind` is eligible as a fallback when nothing
+/// is selected. Text/files stay within `recent`; an active clipboard image is
+/// always eligible unless clipboard fallback is disabled (`recent == 0`).
+fn accept_clipboard_fallback(
+    kind: ContentKind,
+    changed_at: u64,
+    now_ms: u64,
+    recent: Duration,
+) -> bool {
+    if recent.is_zero() {
+        return false;
+    }
+    if kind == ContentKind::Image {
+        return true;
+    }
+    now_ms
+        .checked_sub(changed_at)
+        .is_some_and(|elapsed| Duration::from_millis(elapsed) <= recent)
+}
+
+/// Whether the clipboard changed at most `window_ms` before `now_ms`. A
+/// clipboard that has not changed since startup counts as old.
+fn changed_within(changed_at: u64, now_ms: u64, window_ms: u64) -> bool {
+    now_ms.checked_sub(changed_at).is_some_and(|elapsed| elapsed <= window_ms)
 }
 
 fn is_edit(chain: &[String]) -> bool {
@@ -887,14 +1160,7 @@ fn chord_for(exe: &str, chain: &[String], settings: &CaptureSettings) -> Option<
     if CTRL_SHIFT_C_EXES.contains(&exe) {
         return Some(Chord::CtrlShiftC);
     }
-    // Unknown hosts can contain a terminal even if their executable name
-    // has never appeared in the deny list. Only use Ctrl+C on known editors
-    // without a terminal, recognised browser controls and ordinary chat apps.
-    let ordinary = is_edit(chain) || is_web(exe, chain)
-        || matches!(exe, "wechat.exe" | "weixin.exe" | "qq.exe" | "winword.exe"
-            | "excel.exe" | "powerpnt.exe" | "acrord32.exe" | "sumatrapdf.exe"
-            | "notepad.exe" | "notepad++.exe");
-    let ctrl_c_is_safe = ordinary && settings.ctrl_c_fallback
+    let ctrl_c_is_safe = settings.ctrl_c_fallback
         && !TERMINAL_EXES.contains(&exe)
         && !IDE_EXES.contains(&exe)
         && !chain.iter().any(|class| TERMINAL_CLASSES.contains(&class.as_str()))
@@ -923,7 +1189,7 @@ mod tests {
         assert_eq!(chord("idea64.exe", &["SunAwtFrame"]), Some(Chord::CtrlInsert));
         assert_eq!(chord("alacritty.exe", &["Window Class"]), Some(Chord::CtrlShiftC));
         assert_eq!(chord("putty.exe", &["PuTTY"]), None);
-        assert_eq!(chord("unclassified.exe", &["CustomFrame"]), Some(Chord::CtrlInsert));
+        assert_eq!(chord("telegram.exe", &["Qt51515QWindowIcon"]), Some(Chord::CtrlInsertThenC));
     }
 
     #[test]
@@ -949,6 +1215,28 @@ mod tests {
         assert!(is_web("firefox.exe", &["MozillaWindowClass".into()]));
         assert!(is_web("msedgewebview2.exe", &["HostClass".into()]));
         assert!(!is_web("notepad.exe", &["Notepad".into()]));
+    }
+
+    #[test]
+    fn clipboard_fallback_keeps_images_active_while_expiring_stale_text() {
+        let recent = Duration::from_secs(30);
+        assert!(accept_clipboard_fallback(ContentKind::Image, u64::MAX, 5_000, recent));
+        assert!(accept_clipboard_fallback(ContentKind::Image, 1_000, 120_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Text, u64::MAX, 5_000, recent));
+        assert!(accept_clipboard_fallback(ContentKind::Text, 10_000, 35_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Text, 10_000, 45_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Files, 10_000, 45_000, recent));
+        assert!(!accept_clipboard_fallback(ContentKind::Image, 10_000, 12_000, Duration::ZERO));
+        assert!(!accept_clipboard_fallback(ContentKind::Text, 10_000, 12_000, Duration::ZERO));
+    }
+
+    #[test]
+    fn only_a_picture_copied_moments_ago_skips_the_copy_shortcut() {
+        assert!(changed_within(10_000, 10_000, FRESH_IMAGE_MS));
+        assert!(changed_within(10_000, 15_000, FRESH_IMAGE_MS));
+        assert!(!changed_within(10_000, 15_001, FRESH_IMAGE_MS));
+        assert!(!changed_within(u64::MAX, 15_000, FRESH_IMAGE_MS));
+        assert!(!changed_within(20_000, 15_000, FRESH_IMAGE_MS));
     }
 
     #[test]

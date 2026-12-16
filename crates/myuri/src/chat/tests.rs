@@ -117,25 +117,21 @@ fn untouched(listener: &TcpListener) {
 }
 
 #[test]
-fn changing_or_revoking_a_route_before_dispatch_reaches_neither_receiver() {
+fn disabling_a_route_before_dispatch_stops_the_request() {
     let (a, source) = endpoint();
-    let (b, other) = endpoint();
     let mut off = source.clone();
     off.enabled = false;
-    for (new, keys) in [(other, KEYS), (off, KEYS), (source.clone(), "memory-only-replaced")] {
-        let selected = source.clone();
-        let cycle = AtomicUsize::new(0);
-        let result = events(submit(&route(&source), "never-send", move || {
-            if cycle.fetch_add(1, Ordering::SeqCst) == 0 {
-                (selected.clone(), KEYS)
-            } else {
-                (new.clone(), keys)
-            }
-        }));
-        assert!(matches!(result.as_slice(),[Event::Error(message)] if message.contains("变化")));
-        untouched(&a);
-        untouched(&b);
-    }
+    let selected = source.clone();
+    let cycle = AtomicUsize::new(0);
+    let result = events(submit(&route(&source), "never-send", move || {
+        if cycle.fetch_add(1, Ordering::SeqCst) == 0 {
+            (selected.clone(), KEYS)
+        } else {
+            (off.clone(), KEYS)
+        }
+    }));
+    assert!(matches!(result.as_slice(), [Event::Error(message)] if message.contains("停用")));
+    untouched(&a);
 }
 
 #[test]

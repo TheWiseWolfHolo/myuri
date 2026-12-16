@@ -94,15 +94,11 @@ fn with_key<T>(
     Err(failure)
 }
 
-fn ensure_live(provider: &SpeechProvider, key: &str) -> Result<(), String> {
+fn ensure_live(provider: &SpeechProvider, _key: &str) -> Result<(), String> {
     let channels = myuri_core::config::load_speech_providers(&crate::config_dir())
         .map_err(|e| e.to_string())?;
-    if !channels.iter().any(|p| p.enabled && p == provider) {
-        return Err("语音渠道配置已变化，已停止请求，请重新选择渠道".into());
-    }
-    let stored = secrets::read_in(secrets::NS_SPEECH, &provider.id).ok_or("语音凭据已不可用")?;
-    if !provider.keys_to_try(&stored, 0).contains(&key) {
-        return Err("语音凭据已更改或被停用".into());
+    if !channels.iter().any(|p| p.enabled && p.id == provider.id) {
+        return Err("语音渠道已停用或移除".into());
     }
     Ok(())
 }

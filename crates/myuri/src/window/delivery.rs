@@ -129,7 +129,6 @@ impl ChatView {
         }
         self.edit_target = None;
         self.proposal = None;
-        self.retry_confirmation = None;
         self.quoting = true;
         self.source = "引用文字".to_owned();
         self.trusted.clear();

@@ -51,31 +51,6 @@ pub(super) fn estimate(system: &str, turns: &[Turn], tools: &[Tool]) -> Estimate
 }
 
 impl Estimate {
-    pub(super) fn check(
-        &self,
-        info: Option<&catalog::ModelInfo>,
-        capabilities: (Option<bool>, Option<bool>),
-    ) -> Result<(), String> {
-        let (vision, tools) = capabilities;
-        if vision == Some(false) && self.images > 0 {
-            return Err("当前目录未标明此模型能读图片。请选视觉模型或移除图片".into());
-        }
-        if tools == Some(false) && self.tools > 0 {
-            return Err("当前目录未标明此模型支持工具。请选支持工具的模型".into());
-        }
-        let Some(info) = info else { return Ok(()) };
-        if let Some(limit) = info.context.filter(|v| *v > 0) {
-            let reserve = info.output.unwrap_or(1024).min(1024).min(limit / 4);
-            if self.text > u64::from(limit - reserve) {
-                return Err(format!(
-                    "文本估计约 {} tokens，模型上限 {limit}，需预留 {reserve} 给回答。请减少材料或更换模型",
-                    self.text
-                ));
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn note(&self, receipt: &mut Receipt) {
         receipt.estimated_tokens = Some(self.text);
         receipt.input_count = self.inputs;
@@ -87,38 +62,9 @@ impl Estimate {
 impl ChatView {
     pub(super) fn context_actions(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let p = self.palette;
-        if let Some((index, id)) = self.retry_confirmation
-            && let Some(user) = self.messages.get(index).filter(|m| m.receipt.operation == id)
-        {
-            let label = format!("用 {} 重发本轮，可能计费", user.receipt.model);
-            return Some(
-                div()
-                    .px(px(14.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .text_size(px(12.0))
-                    .child(div().flex_1().truncate().child(label))
-                    .child(
-                        media_button("confirm-retry", "重发", p).on_click(cx.listener(move |this, _, _, cx| {
-                            if this.retry_confirmation == Some((index, id)) {
-                                this.confirm_retry(index, id, cx);
-                            }
-                        })),
-                    )
-                    .child(
-                        media_button("dismiss-retry", "取消", p).on_click(cx.listener(|this, _, _, cx| {
-                            this.retry_confirmation = None;
-                            cx.notify();
-                        })),
-                    )
-                    .into_any_element(),
-            );
-        }
         if self.busy() || !matches!(self.mode, Mode::Chat) {
             return None;
         }
-        let destination = self.route.as_ref().ok()?.destination_id();
         let mut row = div()
             .flex()
             .items_center()
@@ -165,7 +111,6 @@ impl ChatView {
             if m.receipt.purpose != Some(Purpose::Chat)
                 || m.receipt.scope != self.scope
                 || m.receipt.excluded
-                || m.receipt.destination != destination
                 || m.receipt.status != Status::Complete
             {
                 withheld = true;
@@ -270,17 +215,9 @@ mod tests {
         assert_eq!(count.images, 1);
         assert_eq!(count.inputs, 1);
         assert_eq!(count.text, 9);
-        assert!(
-            count
-                .check(Some(&catalog::ModelInfo::default()), (Some(false), None))
-                .is_err()
-        );
-        assert!(count.check(None, (None, None)).is_ok());
-        let model = catalog::ModelInfo {
-            vision: true,
-            context: Some(8),
-            ..Default::default()
-        };
-        assert!(count.check(Some(&model), (Some(true), None)).is_err());
+        let mut receipt = Receipt::default();
+        count.note(&mut receipt);
+        assert_eq!(receipt.estimated_tokens, Some(9));
+        assert_eq!(receipt.picture_count, 1);
     }
 }

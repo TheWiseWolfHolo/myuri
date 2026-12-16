@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
 };
 
-use myuri_core::catalog::{self, Catalog};
+use myuri_core::catalog::Catalog;
 use myuri_core::config::{
     self, Assistant, ImageProvider, ModelRef, Provider, Purpose, Reasoning,
     SpeechProvider, SpeechSettings, ThemeChoice,
@@ -357,7 +357,6 @@ pub struct ChatView {
     show_context: bool,
     term_editor: Option<terms::TermEditor>,
     preview_receipt: Option<usize>,
-    retry_confirmation: Option<(usize, u64)>,
     handle: AnyWindowHandle,
     hwnd: isize,
     assistant: Assistant,
@@ -746,7 +745,6 @@ impl ChatView {
             show_context: false,
             term_editor: None,
             preview_receipt: None,
-            retry_confirmation: None,
             handle,
             hwnd,
             glyph: Glyph::of(&opening.assistant),
@@ -828,15 +826,7 @@ impl ChatView {
             }
             view.waiting_material = true;
             if opening.issue.is_none() && view.ready(cx) && view.assistant.sends(Some(kind)) {
-                let (vision, tools) = view.route.as_ref().map(|route| route.capabilities(&view.catalog)).unwrap_or_default();
-                let needs_vision = view.messages.last().is_some_and(|m| !m.pictures.is_empty());
-                if (needs_vision && vision.is_none()) || (!view.assistant.tools.is_empty() && tools.is_none()) {
-                    view.quick = false;
-                    view.show_context = true;
-                    view.error = Some("未确认模型支持本次输入。核对发送范围后可手动发送或更换模型".into());
-                } else {
-                    view.submit(window, cx);
-                }
+                view.submit(window, cx);
             }
         }
         if let Some(issue) = opening.issue {
@@ -960,18 +950,11 @@ impl ChatView {
     /// Put a saved conversation back on screen, to be continued.
     fn restore(&mut self, mut conversation: Conversation, cx: &mut Context<Self>) {
         crate::historyview::restrict_media(&mut conversation);
-        self.show_context = true;
         self.scope = conversation.messages.iter().rev().filter_map(|m| m.receipt.as_ref())
             .find(|r| r.purpose == Some(Purpose::Chat)).map_or(0, |r| r.scope);
         self.archive = Archive::new(conversation.id, conversation.revision, cx);
         self.operation = conversation.messages.iter().filter_map(|entry| entry.receipt.as_ref().map(|r| r.operation)).max().unwrap_or_default().max(1);
         self.created = conversation.created;
-        let revision = self.assistant_revision();
-        // Historical tool permissions are never imported into a new window.
-        // Keep whole tool rounds visible locally, including arguments and results.
-        let tool_rounds: std::collections::HashSet<_> = conversation.messages.iter()
-            .filter(|entry| !entry.calls.is_empty()).filter_map(|entry| entry.receipt.as_ref().map(|r| r.operation)).collect();
-        let same_assistant = conversation.assistant_id.as_ref().is_some_and(|id| id == &self.assistant.stable_id());
         for entry in conversation.messages {
             let role = if entry.role == "user" {
                 Role::User
@@ -996,13 +979,26 @@ impl ChatView {
             };
             self.push(turn, thumbs, cx);
             if let Some(message) = self.messages.last_mut() {
-                message.receipt = entry.receipt.unwrap_or_default();
-                if !same_assistant || message.receipt.assistant_revision != revision
-                    || message.receipt.status != Status::Complete || !entry.calls.is_empty()
-                    || tool_rounds.contains(&message.receipt.operation)
-                {
-                    message.receipt.excluded = true;
-                }
+                message.receipt = match entry.receipt {
+                    Some(mut receipt) => {
+                        if receipt.status != Status::Complete {
+                            receipt.excluded = true;
+                        }
+                        receipt
+                    }
+                    None => Receipt {
+                        purpose: Some(if !entry.shots.is_empty() {
+                            Purpose::Images
+                        } else if entry.audio.is_some() {
+                            Purpose::Speech
+                        } else {
+                            Purpose::Chat
+                        }),
+                        status: Status::Complete,
+                        scope: self.scope,
+                        ..Default::default()
+                    },
+                };
                 message.calls = entry
                     .calls
                     .into_iter()
@@ -1372,12 +1368,6 @@ impl ChatView {
         let (reasoning, temperature) = (run.receipt.reasoning, self.assistant.temperature);
         let system = format!("{}{}", run.system, kit.prompt);
         let estimate = context::estimate(&system, &turns, &kit.tools);
-        if let Err(reason) = estimate.check(info, route.capabilities(&self.catalog)) {
-            self.error = Some(reason);
-            self.drop_empty_reply();
-            self.finish(Status::Failed);
-            return cx.notify();
-        }
         if let Some(reply) = self.messages.last_mut() {
             estimate.note(&mut reply.receipt);
             reply.receipt.timings.dispatched_ms = Some(run.elapsed_ms());
@@ -1823,25 +1813,36 @@ impl ChatView {
     }
 
     fn retry_at(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.busy() || self.waiting_material || index >= self.messages.len() {
+        if self.busy() || self.applying || self.waiting_material || index >= self.messages.len() {
             return;
         }
         let id = self.messages[index].receipt.operation;
-        let Some(user) = self.messages[..=index].iter().rposition(|m| m.role == Role::User && m.receipt.operation == id) else {
+        let user = self.messages[..=index]
+            .iter()
+            .rposition(|m| m.role == Role::User && (id == 0 || m.receipt.operation == id))
+            .or_else(|| self.messages[..=index].iter().rposition(|m| m.role == Role::User));
+        let Some(user) = user else {
             return self.show_notice("原提问已移除", cx);
         };
         if self.messages[user].plan.is_none() {
-            return self.show_notice("无法核对原请求，请复制需要的材料后新提问", cx);
+            match self.plan() {
+                Ok(plan) => {
+                    if let Some((purpose, reference)) = self.model_reference() {
+                        let receipt = &mut self.messages[user].receipt;
+                        receipt.purpose = Some(purpose);
+                        receipt.model = format!("{}/{}", reference.provider, reference.model);
+                        if let Plan::Chat(route) = plan.as_ref() {
+                            receipt.destination = route.destination_id();
+                        }
+                    }
+                    self.messages[user].plan = Some(plan);
+                }
+                Err(reason) => {
+                    self.error = Some(reason);
+                    return cx.notify();
+                }
+            }
         }
-        self.retry_confirmation = Some((user, id));
-        cx.notify();
-    }
-
-    fn confirm_retry(&mut self, user: usize, id: u64, cx: &mut Context<Self>) {
-        if self.retry_confirmation != Some((user, id)) || self.busy() || self.applying || self.waiting_material
-            || self.messages.get(user).is_none_or(|m| m.receipt.operation != id || m.role != Role::User)
-        { return; }
-        self.retry_confirmation = None;
         self.stop_playing();
         self.editing = None;
         self.alternate = Some(self.messages.clone());
@@ -1871,7 +1872,6 @@ impl ChatView {
         }
         self.lightbox = None;
         self.pending_reference = None;
-        self.retry_confirmation = None;
         if self.waiting_material && index == self.messages.len() {
             self.waiting_material = false;
             self.quoting = false;
@@ -1968,7 +1968,6 @@ impl ChatView {
         self.alternate = None;
         self.proposal = None;
         self.edit_target = None;
-        self.retry_confirmation = None;
         self.next_material = false;
         self.term_editor = None;
         self.show_context = false;
@@ -4335,7 +4334,6 @@ fn outgoing_turns(answered: &[Message]) -> Vec<Turn> {
     for m in &answered[start..] {
         if m.receipt.purpose != Some(Purpose::Chat) || m.receipt.excluded
             || m.receipt.scope != latest.receipt.scope
-            || m.receipt.destination != latest.receipt.destination
             || (m.receipt.operation != latest.receipt.operation && m.receipt.status != Status::Complete)
         {
             continue;
@@ -4502,16 +4500,25 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_media_card_does_not_change_permissions_on_the_prompt() {
+    fn switching_models_keeps_conversation_context_while_skipping_media_cards() {
         let mut speech = message(Role::User, "only for speech");
         speech.receipt.purpose = Some(Purpose::Speech);
         let mut image = message(Role::User, "only for image");
         image.receipt.purpose = Some(Purpose::Images);
-        let mut old = message(Role::Assistant, "tool result from A");
-        old.receipt.destination = "A".into();
-        let mut chat = message(Role::User, "only for B");
-        chat.receipt.destination = "B".into();
-        assert_eq!(outgoing_turns(&[speech, image, old, chat]), vec![Turn::user("only for B")]);
+        let mut first = message(Role::User, "first question");
+        first.receipt.destination = "A".into();
+        let mut answer = message(Role::Assistant, "first answer");
+        answer.receipt.destination = "A".into();
+        let mut followup = message(Role::User, "follow up on model B");
+        followup.receipt.destination = "B".into();
+        assert_eq!(
+            outgoing_turns(&[speech, image, first, answer, followup]),
+            vec![
+                Turn::user("first question"),
+                Turn::assistant("first answer"),
+                Turn::user("follow up on model B"),
+            ]
+        );
     }
 
     #[test]

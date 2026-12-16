@@ -204,7 +204,7 @@ impl Route {
     /// event is always `Done` or `Error`.
     pub fn send(
         &self,
-        assistant: &Assistant,
+        _assistant: &Assistant,
         system: &str,
         turns: &[Turn],
         reasoning: Option<Reasoning>,
@@ -213,7 +213,6 @@ impl Route {
         tools: &[llm::Tool],
         on_event: impl FnMut(Event) + Send + 'static,
     ) -> Abort {
-        let owner = assistant.clone();
         self.send_using(
             system,
             turns,
@@ -223,7 +222,6 @@ impl Route {
             tools,
             move |id| {
                 let dir = crate::config_dir();
-                owner.check_grant(&dir)?;
                 let providers = myuri_core::config::load_providers(&dir).map_err(|e| e.to_string())?;
                 let key = secrets::try_read_in(secrets::NS_CHAT, id)?.ok_or("凭据不可用，已停止本轮")?;
                 Ok((providers, key))
@@ -232,18 +230,15 @@ impl Route {
         )
     }
 
-    fn authorize(&self, source: &impl Fn(&str) -> Result<(Vec<Provider>, String), String>) -> Result<String, String> {
+    fn authorize(&self, source: &impl Fn(&str) -> Result<(Vec<Provider>, String), String>) -> Result<(Provider, String), String> {
         let (providers, stored) = source(&self.provider_id)?;
-        if !providers.iter().any(|p| p == &self.provider && p.enabled) {
-            return Err("渠道配置已变化，请确认接收方并重新选择模型".into());
-        }
+        let Some(provider) = providers.into_iter().find(|p| p.id == self.provider_id && p.enabled) else {
+            return Err("渠道已停用或移除，请重新选择模型".into());
+        };
         if let Some(plugin) = &self.adapter {
             plugin.check_enabled()?;
         }
-        if <[u8; 32]>::from(Sha256::digest(stored.as_bytes())) != self.credential {
-            return Err("凭据已变化，已停止本轮".into());
-        }
-        Ok(stored)
+        Ok((provider, stored))
     }
 
     fn send_using(
@@ -273,14 +268,16 @@ impl Route {
         net::stream(
             self.api,
             move |index| {
-                let stored = route.authorize(source.as_ref())?;
-                let keys = route.provider.keys_to_try(&stored, position);
+                let (live_provider, stored) = route.authorize(source.as_ref())?;
+                let keys = live_provider.keys_to_try(&stored, position);
                 let key = match pinned {
                     Some(_) if index > 0 => return Ok(None),
                     Some(identity) => keys
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .find(|key| <[u8; 32]>::from(Sha256::digest(key.as_bytes())) == identity)
-                        .ok_or("本轮使用的凭据已停用，请手动重新提交")?,
+                        .or_else(|| keys.first().copied())
+                        .ok_or("渠道的密钥都停用了")?,
                     None => match keys.get(index) {
                         Some(key) => *key,
                         None => return Ok(None),
@@ -306,7 +303,7 @@ impl Route {
                 {
                     request.body["store"] = false.into();
                 }
-                request.headers.extend(route.headers.iter().cloned());
+                request.headers.extend(live_provider.headers.iter().map(|(k, v)| (k.clone(), v.clone())));
                 if let Some(plugin) = &route.adapter {
                     plugin.patch_chat(&route.model, &mut request)?;
                 }

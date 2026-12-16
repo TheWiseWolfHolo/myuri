@@ -150,15 +150,8 @@ pub fn try_read_in(namespace: &str, id: &str) -> Result<Option<String>, String> 
         return Ok(None);
     };
     let Some(p) = pointer(&raw)? else {
-        let expected = read_raw("bindings", &format!("{namespace}/{id}"))?;
-        if !id.starts_with('@') && (expected.is_none() || binding(namespace, id)? != expected) {
-            return Err("旧凭据的接收方已改变，已暂停使用".into());
-        }
         return Ok(Some(raw));
     };
-    if binding(namespace, id)?.as_deref() != Some(p.destination.as_str()) {
-        return Err("凭据与当前地址或认证类型不匹配，请在渠道设置中重新绑定".into());
-    }
     let mut key = String::new();
     for part in 0..p.parts {
         key.push_str(&read_raw("vault", &object_part(&p, part))?.ok_or("凭据内容不完整，请重新绑定")?);

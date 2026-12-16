@@ -172,7 +172,7 @@ impl ChatView {
 
     /// Check exactly the material this operation can resend. An old, isolated
     /// document must not disable unrelated requests in a different scope.
-    fn check_document(&self, destination: &str, scope: u64, draft: bool) -> Result<(), String> {
+    fn check_document(&self, scope: u64, draft: bool) -> Result<(), String> {
         let blocked = self.messages.iter().enumerate().any(|(index, message)| {
             let Some(document) = message.original.as_ref().and_then(|item| item.document.as_ref()) else {
                 return false;
@@ -180,8 +180,7 @@ impl ChatView {
             let pending = draft && self.waiting_material && index + 1 == self.messages.len();
             let included = message.receipt.purpose == Some(Purpose::Chat)
                 && !message.receipt.excluded
-                && message.receipt.scope == scope
-                && message.receipt.destination == destination;
+                && message.receipt.scope == scope;
             (pending || included) && !document.allowed()
         });
         if blocked {
@@ -195,12 +194,12 @@ impl ChatView {
             return Err("本次任务已结束".into());
         };
         if run.receipt.purpose == Some(Purpose::Chat) {
-            self.check_document(&run.receipt.destination, run.receipt.scope, false)?;
+            self.check_document(run.receipt.scope, false)?;
         }
         Ok(())
     }
 
-    fn plan(&self) -> Result<Arc<Plan>, String> {
+    pub(super) fn plan(&self) -> Result<Arc<Plan>, String> {
         Ok(Arc::new(match self.mode {
             Mode::Chat => {
                 let route = self.route.clone()?.for_request()?;
@@ -209,7 +208,7 @@ impl ChatView {
                 } else {
                     self.scope
                 };
-                self.check_document(&route.destination_id(), scope, true)?;
+                self.check_document(scope, true)?;
                 Plan::Chat(route)
             }
             Mode::Image { .. } => {
@@ -403,7 +402,6 @@ impl ChatView {
         self.kit = None;
         self.retry_speech = None;
         self.retry_playback = None;
-        self.retry_confirmation = None;
         self.preview_receipt = None;
         self.close_requested = false;
         self.scroll.set_follow_mode(FollowMode::Tail);

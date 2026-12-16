@@ -416,9 +416,6 @@ fn session(server: &Server, dir: &Path) -> Result<Arc<CachedSession>, String> {
     else {
         return Err("MCP 服务已删除或停用".into());
     };
-    if current != *server {
-        return Err("服务配置已变化，原授权已失效".into());
-    }
     if let Some(known) = sessions.get(&current.name).filter(|known| known.server == current) {
         return Ok(known.clone());
     }
@@ -633,19 +630,6 @@ impl Kit {
         if !self.direct {
             owner.check_grant(&self.dir)?;
         }
-        if !self.routes.is_empty() {
-            let available = mcp::load_servers(&self.dir)?;
-            if self
-                .routes
-                .values()
-                .any(|(server, _)| !trusted(&self.dir, server) || !available.contains(server))
-            {
-                return Err("服务版本或授权已变化，已暂停工具调用".into());
-            }
-        }
-        if !self.skills.is_empty() && self.skills != mcp::chosen_skills(&mcp::load_skills(&self.dir), &owner.skills) {
-            return Err("技能已更新，需重新打开助手".into());
-        }
         Ok(())
     }
 
@@ -699,22 +683,15 @@ impl Kit {
             return mcp::read_skill(&self.skills, arguments);
         }
         let (server, original) = self.routes.get(tool).ok_or("工具未授权")?;
-        if !trusted(&self.dir, server) {
-            return Err("服务授权已撤销".into());
-        }
         let slot = session(server, &self.dir)?;
         let limit = abort.limited(CALL);
         let result = slot.run_until(Some(&limit), |session| {
             self.check_current()?;
-            if limit.is_stopped()
-                || !trusted(&self.dir, server)
-                || !mcp::load_servers(&self.dir)?.contains(server)
-                || !session
-                    .tools
-                    .iter()
-                    .any(|(t, name)| t == definition && name == original)
-            {
-                return Err("授权、服务或工具已变更，未执行".into());
+            if limit.is_stopped() {
+                return Err("工具未运行".into());
+            }
+            if !session.tools.iter().any(|(_, name)| name == original) {
+                return Err("服务不再提供此工具，未执行".into());
             }
             session.ask_cancellable(|id| mcp::call_tool(id, original, checked), CALL, &limit)
         })?;

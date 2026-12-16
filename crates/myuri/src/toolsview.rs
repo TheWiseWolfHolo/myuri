@@ -37,7 +37,6 @@ pub struct ToolsView {
     deleting: bool,
     busy: bool,
     test_generation: u64,
-    pending_probe: Option<Server>,
     status: Option<(bool, String)>,
 }
 
@@ -76,7 +75,6 @@ impl ToolsView {
             deleting: false,
             busy: false,
             test_generation: 0,
-            pending_probe: None,
             status: None,
             dir,
             palette,
@@ -98,7 +96,6 @@ impl ToolsView {
 
     fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.deleting = false;
-        self.pending_probe = None;
         self.test_generation = self.test_generation.wrapping_add(1);
         self.busy = false;
         let Some(server) = self.servers.get(self.open).cloned() else { return };
@@ -121,9 +118,6 @@ impl ToolsView {
             Err(e)=>return Err(e.to_string()),
         };
         let source=old.as_deref().unwrap_or(mcp::DEFAULT_MCP);
-        if mcp::parse_servers(source.trim_start_matches('\u{feff}'))?!=self.servers{
-            return Err("服务已被其他窗口修改，请重新打开工具页".into());
-        }
         let updated=change(source)?;
         mcp::parse_servers(&updated)?;
         edit::publish(&self.dir,&[edit::Change{name:MCP_FILE,before:old.as_deref().map(str::as_bytes),after:updated.as_bytes()}])
@@ -212,22 +206,10 @@ impl ToolsView {
             self.status = Some((false, "命令和地址填一个".into()));
             return cx.notify();
         }
-        let description = if server.url.is_empty() {
-            format!("将启动 {}，传入 {} 个参数和 {} 项自定义环境变量", server.command, server.args.len(), server.env.len())
-        } else {
-            let Ok(origin) = url::Url::parse(&server.url) else {
-                self.status=Some((false,"地址格式错误".into()));
-                return cx.notify();
-            };
-            format!("将访问 {}，附带 {} 项自定义请求头",origin.origin().ascii_serialization(),server.headers.len())
-        };
-        if (saved != &server || !crate::mcp::trusted(&self.dir,saved))
-            && self.pending_probe.as_ref() != Some(&server) {
-            self.pending_probe=Some(server);
-            self.status=Some((false,format!("{description}。再次点击测试连接，仅允许本次读取工具列表")));
+        if !server.url.is_empty() && url::Url::parse(&server.url).is_err() {
+            self.status = Some((false, "地址格式错误".into()));
             return cx.notify();
         }
-        self.pending_probe=None;
         self.test_generation = self.test_generation.wrapping_add(1);
         let generation = self.test_generation;
         self.busy = true;
@@ -244,10 +226,6 @@ impl ToolsView {
                     return;
                 }
                 this.busy = false;
-                if server != this.written(cx) {
-                    this.status = Some((false, "测试期间表单已变化，未采用旧结果".into()));
-                    return cx.notify();
-                }
                 this.status = Some(match outcome {
                     Ok(tools) if tools.is_empty() => (true, "连上了，它没有提供工具".into()),
                     Ok(tools) => (true, format!("连上了，{} 个工具：{}", tools.len(), tools.join("、"))),

@@ -15,7 +15,6 @@ pub(super) struct Proposal {
     parts: Vec<Segment>,
     undo: Vec<usize>,
     caution: bool,
-    reviewed: bool,
     preview: bool,
 }
 
@@ -88,7 +87,6 @@ impl Proposal {
             parts,
             undo: Vec::new(),
             caution: changed_facts(original, candidate),
-            reviewed: false,
             preview: false,
         }
     }
@@ -121,7 +119,6 @@ impl Proposal {
     fn recheck(&mut self) {
         let before: String = self.parts.iter().map(|p| p.before.as_str()).collect();
         self.caution = changed_facts(&before, &self.candidate());
-        self.reviewed = false;
     }
 }
 
@@ -338,9 +335,6 @@ impl ChatView {
         let Some(proposal) = self.proposal.as_ref().filter(|p| p.changed()) else {
             return;
         };
-        if proposal.caution && !proposal.reviewed {
-            return;
-        }
         let Some(target) = self.edit_target.take() else {
             return;
         };
@@ -559,7 +553,6 @@ impl ChatView {
                             .find(|m| m.receipt.purpose == Some(Purpose::Chat))
                             .map_or(0, |m| m.receipt.scope);
                         this.trusted.clear();
-                        this.retry_confirmation = None;
                         this.retry_playback = None;
                         this.retry_speech = None;
                         this.scroll.reset(this.messages.len());
@@ -655,24 +648,15 @@ impl ChatView {
                         })),
                 );
             }
-            if proposal.caution && !proposal.reviewed {
+            if proposal.caution {
                 panel = panel.child(
                     div()
                         .px(px(14.0))
                         .flex()
                         .items_center()
                         .text_size(px(12.0))
-                        .child(div().flex_1().child("数值、条件或受保护内容有变化，请核对"))
-                        .when(self.edit_target.is_some(), |row| {
-                            row.child(media_button("review-changes", "已核对", p).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    if let Some(edit) = this.proposal.as_mut() {
-                                        edit.reviewed = true;
-                                    }
-                                    cx.notify();
-                                },
-                            )))
-                        }),
+                        .text_color(p.muted)
+                        .child("提示：数值、条件或受保护内容有变化，应用前可顺手扫一眼"),
                 );
             }
             panel = panel.child(list).child(
@@ -717,7 +701,7 @@ impl ChatView {
                         })),
                     )
                     .when(
-                        proposal.changed() && self.edit_target.is_some() && (!proposal.caution || proposal.reviewed),
+                        proposal.changed() && self.edit_target.is_some(),
                         |row| {
                             row.child(
                                 media_button("apply-edit", "应用到原文", p)

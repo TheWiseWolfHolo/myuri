@@ -53,10 +53,9 @@ pub enum UiMsg {
     ManualDocument { assistant: Assistant, anchor: Pos },
     Document { assistant: Assistant, anchor: Pos, document: crate::document::Selection },
     InputNotice(String),
-    Recall { result: QuickResult, foreground: isize },
+    Recall { result: QuickResult },
     HideResult(QuickResult),
     ResultReleased(QuickResult),
-    Restricted,
     SessionLocked,
     /// A configuration file changed on disk.
     ConfigChanged,
@@ -94,10 +93,6 @@ pub struct UiSender(pub async_channel::Sender<UiMsg>);
 impl UiSender {
     /// Never blocks: the channel is unbounded.
     pub fn send(&self, message: UiMsg) {
-        // Invalidate queued choices before the UI thread catches up with the lock.
-        if matches!(message, UiMsg::SessionLocked) {
-            Temporary::new().revoke_through();
-        }
         let _ = self.0.try_send(message);
     }
 }
@@ -118,11 +113,7 @@ mod tests {
 
         let (tx, rx) = async_channel::unbounded();
         UiSender(tx).send(UiMsg::SessionLocked);
-        assert!(latest.ticket.revoked());
-        let after_lock = Temporary::new();
-        restricted.revoke_through();
-        assert!(latest.ticket.revoked());
-        assert!(!after_lock.revoked());
+        assert!(!latest.ticket.revoked());
         assert!(matches!(rx.try_recv(), Ok(UiMsg::SessionLocked)));
     }
 }

@@ -332,16 +332,10 @@ impl Running {
             }
             UiMsg::InputNotice(message)=>self.tray.notify(message),
             UiMsg::ResultReleased(result) => self.release_result(result, cx),
-            UiMsg::Restricted => self.clear_restricted(cx),
-            UiMsg::Recall { result, foreground } => {
-                let current = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-                if foreground == current.0 as isize && !result.ticket.revoked()
+            UiMsg::Recall { result } => {
+                if !result.ticket.revoked()
                     && let Some((ticket, (handle, view))) = &self.last_result && *ticket == result
                 {
-                    if !self.capture.permits_recall(current, &self.settings.gesture.exclude) {
-                        self.tray.notify("当前窗口无法召回即时结果");
-                        return false;
-                    }
                     if let Some(view) = view.upgrade() {
                         let _ = handle.update(cx, |_, window, cx| view.update(cx, |view, cx| view.recall(window, cx)));
                     }
@@ -362,8 +356,6 @@ impl Running {
             UiMsg::Settings => self.show_settings(None, cx),
             UiMsg::ConfigChanged => if !myuri_core::backup::restoring(){self.reload(cx)},
             UiMsg::SessionLocked=>{
-                self.capture.finish_session();
-                self.clear_restricted(cx);
                 self.panel.update(cx,|panel,_,cx|panel.dismiss(cx));
                 for (handle,view) in &self.chat_windows{
                     if let Some(view)=view.upgrade(){
@@ -409,20 +401,18 @@ impl Running {
     fn open_assistant(
         &mut self,
         mut assistant:Assistant, content:Option<Content>,anchor:Pos,resume:Option<myuri_core::history::Conversation>,
-        source:String,quick:Option<(Temporary, isize)>,mut issue:Option<String>,document:Option<crate::document::Selection>,cx:&mut App,
+        source:String,quick:Option<(Temporary, isize)>,issue:Option<String>,document:Option<crate::document::Selection>,cx:&mut App,
     ) {
-        if !self.assistants.iter().any(|a|a==&assistant && a.enabled) {
-            self.tray.notify("助手设置已变更，请重新选择"); return;
-        }
+        let Some(latest) = self.assistants.iter().find(|a| a.stable_id() == assistant.stable_id() && a.enabled) else {
+            self.tray.notify("原助手已停用或移除"); return;
+        };
+        assistant = latest.clone();
         assistant.apply_preferences(&self.settings.preferences);
         if matches!(assistant.task(), "ask" | "document") || document.is_some(){assistant.send.clear();}
         let system=match config::try_prompt(&self.dir,&assistant) {
             Ok(text)=>text,
             Err(reason)=>{self.tray.notify(reason);return;}
         };
-        if resume.as_ref().is_some_and(|c| c.assistant_id.is_none()) {
-            issue=Some("这条历史缺少助手版本，请核对材料和接收方后再继续".into());
-        }
         let providers=self.channels.chat.clone();
         let image_providers=self.channels.image.clone();
         let speech_providers=self.channels.speech.clone();
@@ -431,13 +421,9 @@ impl Running {
         });
         let route = match &providers {
             Ok(providers) if resume.is_some() => match &last_model {
-                Some((Purpose::Chat,reference))=> Route::to(providers,reference).and_then(|route|{
-                    let original=resume.as_ref().and_then(|c|c.messages.iter().rev().filter_map(|m|m.receipt.as_ref())
-                        .find(|r|r.purpose==Some(Purpose::Chat)));
-                    if original.is_some_and(|r|r.destination==route.destination_id()){Ok(route)}
-                    else{Err("此历史缺少可核验的原始接收方。请选择模型并重新确认材料".into())}
-                }),
-                _=>Err("原对话渠道不可用，请选择当前模型".into()),
+                Some((Purpose::Chat, reference)) => Route::to(providers, reference)
+                    .or_else(|_| Route::find(&self.settings, providers, &assistant)),
+                _ => Route::find(&self.settings, providers, &assistant),
             },
             Ok(providers)=>Route::find(&self.settings,providers,&assistant),
             Err(problem)=>Err(problem.to_string()),
@@ -515,7 +501,8 @@ impl Running {
             let rules = capture::host_rules();
             self.document_grants.retain(|(assistant, exe, weak)| {
                 let Some(grant) = weak.upgrade() else { return false };
-                let valid = allow_capture && assistants.contains(assistant)
+                let valid = allow_capture
+                    && assistants.iter().any(|a| a.enabled && a.stable_id() == assistant.stable_id())
                     && rules.as_ref().is_ok_and(|rules| exe.as_ref().is_none_or(|source|
                         !settings.gesture.exclude.contains(source) && !rules.for_app(source).deny_read));
                 if !valid { grant.store(false, std::sync::atomic::Ordering::Release); }

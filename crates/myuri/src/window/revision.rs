@@ -100,7 +100,6 @@ impl ChatView {
             self.proposal = None;
             self.scroll.set_follow_mode(FollowMode::Tail);
         }
-        self.retry_confirmation = None;
         self.show_context = true;
         if report {
             instruction = DEFECT.to_owned();

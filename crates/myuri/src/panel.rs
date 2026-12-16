@@ -395,13 +395,6 @@ impl PanelView {
         if !self.current() || !self.pending || self.press != Some(press) {
             return;
         }
-        // A stale copy must not raise a menu over a newly-focused window.
-        if capture.source.as_ref().is_some_and(|source| !source.still_focused())
-            || (unsafe { GetForegroundWindow() }.0 as isize != self.previous
-                && unsafe { GetForegroundWindow() } != self.hwnd()) {
-            self.hide(false);
-            return cx.notify();
-        }
         self.pending = false;
         self.capture = capture;
         let direct = match self.entry {
@@ -540,10 +533,6 @@ impl PanelView {
         self.held = false;
         if self.pending {
             return;
-        }
-        if self.capture.source.as_ref().is_some_and(|target| !target.still_focused()) {
-            self.hide(false);
-            return cx.notify();
         }
         if self.worker.ready(press)
             && pos.distance(self.aim_from) >= (3.0 * win::scale_at(self.anchor)).ceil() as i32
@@ -814,7 +803,7 @@ impl PanelView {
         }
         if !self.press.is_some_and(|id| self.worker.end(id)) { return; }
         self.hide(true);
-        self.ui.send(UiMsg::Recall { result, foreground: self.previous });
+        self.ui.send(UiMsg::Recall { result });
         cx.notify();
     }
 

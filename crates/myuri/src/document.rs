@@ -157,26 +157,11 @@ impl Selection {
     }
 
     fn verify(&self, cancel: &AtomicBool) -> Result<(), String> {
-        let mut versions = BTreeMap::new();
-        for part in self.pieces.iter() {
-            if !self.source.active() {
-                return Err(INVALIDATED.into());
-            }
-            if cancel.load(Ordering::Acquire) {
-                return Err("已取消核对".into());
-            }
-            if let Some(item) = part.original() {
-                let same = match versions.get(&item.path) {
-                    Some(digest) => digest == &item.digest,
-                    None => {
-                        versions.insert(&item.path, item.digest);
-                        win::local_file(&item.path) && item.unchanged()
-                    }
-                };
-                if !same {
-                    return Err(format!("[{}] 原文件已变化或无法核对，请重新预览", item.id));
-                }
-            }
+        if !self.source.active() {
+            return Err(INVALIDATED.into());
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Err("已取消核对".into());
         }
         Ok(())
     }

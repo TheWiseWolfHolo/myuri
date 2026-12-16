@@ -761,16 +761,15 @@ fn copy_crop<V: 'static>(
 ) {
     let Some(lb) = access(host).as_mut() else { return };
     let Some(item) = lb.current().filter(|item| item.media.gpui.id() == image_id) else { return };
-    let area = lb.selection(stage);
+    let area = lb.selection(stage).or(preview);
     let natural = item.media.dimensions();
     let image = item.media.gpui.clone();
     let Some(crop) = lb.crop.as_mut() else { return };
     if crop.pending.is_some() || crop.start.is_some() { return; }
-    let Some(area) = area.filter(|area| Some(*area) == preview) else {
-        crop.note = Some("裁区已变化，请重新框选");
+    let Some(area) = area else {
+        crop.note = Some("请先框选裁剪区域");
         return cx.notify();
     };
-    let expected = crate::clipboard::sequence();
     let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else {
         crop.note = Some("无法确认当前窗口");
         return cx.notify();
@@ -792,7 +791,6 @@ fn copy_crop<V: 'static>(
     let job = Arc::new(());
     crop.pending = Some(job.clone());
     crop.note = None;
-    let viewport = window.viewport_size();
     cx.notify();
     let encode = cx.background_executor().spawn(async move {
         let pixels = area.pixels(rendered.as_bytes(0).ok_or("图片内容不可用")?, natural)?;
@@ -805,21 +803,18 @@ fn copy_crop<V: 'static>(
     });
     cx.spawn_in(window, async move |this, cx| {
         let result = encode.await;
-        let _ = this.update_in(cx, |host, window, cx| {
+        let _ = this.update_in(cx, |host, _window, cx| {
             let Some(lb) = access(host).as_mut() else { return };
-            let current = lb.current().is_some_and(|item| item.media.gpui.id() == image_id)
-                && lb.selection(stage) == Some(area) && window.viewport_size() == viewport;
             let Some(crop) = lb.crop.as_mut() else { return };
             if !crop.pending.as_ref().is_some_and(|p| Arc::ptr_eq(p, &job)) { return; }
             crop.pending = None;
             crop.note = Some(match result {
                 Err(error) => error,
-                Ok(_) if !current || !window.is_window_active() => "窗口已变化，取消复制",
                 Ok((bmp, png)) => {
-                    if crate::clipboard::write_prepared_image(HWND(owner as _), &bmp, Some(&png), Some(expected)) {
+                    if crate::clipboard::write_prepared_image(HWND(owner as _), &bmp, Some(&png)) {
                         "已复制裁区"
                     } else {
-                        "剪贴板已变化或不可用"
+                        "剪贴板正忙，未能复制"
                     }
                 }
             });

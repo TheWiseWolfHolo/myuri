@@ -35,7 +35,7 @@ use myuri_core::hotkey::Hotkey;
 
 use crate::applog::debug;
 use crate::capture::{CaptureHandle, Captured};
-use crate::events::{QuickResult, UiMsg, UiSender};
+use crate::events::{QuickResult, Temporary, UiMsg, UiSender};
 use crate::win::{self, WindowInfo};
 
 /// Tag on the input this thread injects, for anyone inspecting the stream.
@@ -128,6 +128,7 @@ struct State {
     /// A physical press only owns its target. It gets an invocation ID once
     /// the gesture has fired, independent of any keyboard invocation.
     target: Option<WindowInfo>,
+    press_id: u64,
     sweep: Option<u64>,
     active_entry: Option<(u64, Shortcut, isize)>,
     events: u64,
@@ -204,6 +205,7 @@ fn run(
             result_visible: false,
             result_focused: false,
             target: None,
+            press_id: 0,
             sweep: None,
             active_entry: None,
             events: 0,
@@ -345,8 +347,11 @@ unsafe extern "system" fn foreground_changed(
         st.result_foreground(hwnd);
         st.capture.prepare(hwnd);
         if hwnd.0 as isize != st.panel_hwnd
+            && win::window_pid(hwnd) != unsafe { GetCurrentProcessId() }
             && let Some((id, _, source)) = st.active_entry
-            && st.capture.active() == id && hwnd.0 as isize != source
+            && st.capture.active() == id
+            && hwnd.0 as isize != source
+            && win::window_pid(hwnd) != win::window_pid(HWND(source as _))
         {
             st.cancel();
         }
@@ -474,6 +479,9 @@ impl State {
                     hold = target.rule.hold_ms.unwrap_or(hold);
                     let movement = target.rule.move_tolerance.unwrap_or(self.settings.tolerance);
                     tolerance = (movement as f32 * win::scale_at(pos)).round() as i32;
+                    let press_id = Temporary::new().0;
+                    self.press_id = press_id;
+                    self.capture.press(press_id, target.clone(), pos);
                     self.target = Some(target);
                 }
                 self.gesture.down(pos, win::now_ms(), hold, tolerance)
@@ -521,7 +529,6 @@ impl State {
         if !self.settings.allow_capture || target.rule.deny_read || self.settings.exclude.contains(&target.exe)
             || (self.settings.skip_fullscreen && target.exe != "explorer.exe" && win::is_fullscreen(&target))
         {
-            self.capture.finish_session();
             return None;
         }
         Some(target)
@@ -529,6 +536,10 @@ impl State {
 
     fn cancel(&mut self) {
         self.gesture.take_over();
+        if self.press_id != 0 {
+            self.capture.cancel_press(self.press_id);
+            self.press_id = 0;
+        }
         self.target = None;
         self.sweep = None;
         self.active_entry = None;
@@ -556,28 +567,47 @@ impl State {
         self.sweep = None;
         self.target = None;
         if entry == Shortcut::Recall {
-            let mut from = foreground.0 as isize;
-            if from == self.panel_hwnd && let Some((id, _, source)) = self.active_entry && id == active {
-                from = source;
-            }
             self.cancel();
             if let Some(result) = self.result.filter(|r| !r.ticket.revoked()) {
-                self.ui.send(UiMsg::Recall { result, foreground: from });
+                self.ui.send(UiMsg::Recall { result });
             } else {
                 self.ui.send(UiMsg::InputNotice("没有可召回的即时结果".into()));
             }
             return;
         }
         let pos = win::keyboard_anchor(foreground);
-        let target = match entry {
-            Shortcut::Blank | Shortcut::Clipboard | Shortcut::ClipboardOcr => None,
-            _ => self.allowed_target(foreground),
+        let (target, fallback_hwnd) = match entry {
+            Shortcut::Blank | Shortcut::Clipboard | Shortcut::ClipboardOcr => (None, 0),
+            _ => match self.allowed_target(foreground) {
+                Some(target) => (Some(target), 0),
+                None => {
+                    let fallback = if !foreground.0.is_null()
+                        && foreground.0 as isize != self.panel_hwnd
+                        && win::window_pid(foreground) != unsafe { GetCurrentProcessId() }
+                    {
+                        foreground.0 as isize
+                    } else {
+                        0
+                    };
+                    (None, fallback)
+                }
+            },
         };
-        self.begin(entry, pos, target);
+        self.begin(entry, pos, target, fallback_hwnd, None);
     }
 
-    fn begin(&mut self, entry: Shortcut, pos: Pos, target: Option<WindowInfo>) {
-        let id = self.capture.begin();
+    fn begin(
+        &mut self,
+        entry: Shortcut,
+        pos: Pos,
+        target: Option<WindowInfo>,
+        fallback_hwnd: isize,
+        press_id: Option<u64>,
+    ) {
+        let id = match press_id {
+            Some(id) if id != 0 => self.capture.begin_id(id),
+            _ => self.capture.begin(),
+        };
         self.active_entry = Some((id, entry, unsafe { GetForegroundWindow() }.0 as isize));
         if matches!(entry, Shortcut::Mouse { held: true }) {
             self.sweep = Some(id);
@@ -592,13 +622,9 @@ impl State {
             });
         } else if matches!(entry, Shortcut::Clipboard | Shortcut::ClipboardOcr) {
             self.capture.clipboard(id);
-        } else if let Some(target) = target {
-            let point = matches!(entry, Shortcut::Mouse { .. }).then_some(pos);
-            self.capture.resolve(id, target, point);
         } else {
-            self.ui.send(UiMsg::Captured {
-                press: id, capture: Captured::failed("未读取此窗口，可空白提问"),
-            });
+            let point = matches!(entry, Shortcut::Mouse { .. }).then_some(pos);
+            self.capture.resolve(id, target, fallback_hwnd, point);
         }
     }
 
@@ -606,10 +632,18 @@ impl State {
         match outcome.effect {
             Effect::None => {}
             Effect::Click { down, up } => {
+                if self.press_id != 0 {
+                    self.capture.cancel_press(self.press_id);
+                    self.press_id = 0;
+                }
                 self.target = None;
                 self.inject(&[button(down, true), button(up, false)]);
             }
             Effect::Flush { at, now } => {
+                if self.press_id != 0 {
+                    self.capture.cancel_press(self.press_id);
+                    self.press_id = 0;
+                }
                 self.target = None;
                 let mut inputs = vec![button(at, true), mouse(now, MOUSE_EVENT_FLAGS(0), 0)];
                 if outcome.swallow {
@@ -618,16 +652,16 @@ impl State {
                 self.inject(&inputs);
             }
             Effect::Trigger { pos, held } => {
+                let press_id = std::mem::take(&mut self.press_id);
                 let Some(target) = self.target.take() else { return };
                 let valid = !self.paused.load(Ordering::Relaxed)
                     && self.settings.enabled && self.settings.allow_capture
                     && !self.settings.exclude.contains(&target.exe)
-                    && unsafe { GetForegroundWindow() } == target.handle()
-                    && win::focused(target.handle()) == Some(target.focus)
-                    && self.capture.target(target.handle()).is_some_and(|now| now.rule == target.rule && now.created == target.created)
-                    && win::root_window_at(pos) == target.handle();
+                    && unsafe { GetForegroundWindow() } == target.handle();
                 if valid {
-                    self.begin(Shortcut::Mouse { held }, pos, Some(target));
+                    self.begin(Shortcut::Mouse { held }, pos, Some(target), 0, Some(press_id));
+                } else if press_id != 0 {
+                    self.capture.cancel_press(press_id);
                 }
             }
             Effect::Release { pos } => {

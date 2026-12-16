@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
@@ -13,7 +13,7 @@ use windows::Win32::Security::{
     TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -100,8 +100,9 @@ pub fn shell_copy_image(hwnd: isize, path: &std::path::Path) {
     }
 }
 
-/// Reject network shares, device namespaces and cloud placeholders before
-/// opening a file. Check ancestors from the drive root out to the selection.
+/// Reject network shares, device namespaces and unhydrated cloud-only
+/// placeholders before opening a file. Symlinks, directory junctions and
+/// locally-available OneDrive files are allowed.
 pub fn local_file(path: &std::path::Path) -> bool {
     use std::os::windows::fs::MetadataExt;
     use std::path::{Component, Prefix};
@@ -116,15 +117,12 @@ pub fn local_file(path: &std::path::Path) -> bool {
     if !matches!(unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) }, 2 | 3 | 5 | 6) {
         return false;
     }
-    for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
-        let Ok(meta) = std::fs::symlink_metadata(part) else { return false };
-        if meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0
-            || (part == path && !meta.is_file())
-        {
-            return false;
-        }
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if !meta.is_file() {
+        return false;
     }
-    true
+    // FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    meta.file_attributes() & (0x1000 | 0x400000) == 0
 }
 
 /// Milliseconds on a monotonic clock that starts with the process.
@@ -171,7 +169,6 @@ pub fn cursor_pos() -> Pos {
 pub struct WindowInfo {
     pub hwnd: isize,
     pub pid: u32,
-    pub created: u64,
     pub focus: isize,
     pub rule: myuri_core::hotkey::AppRule,
     /// Lowercase file name such as `notepad.exe`; empty when unknown.
@@ -186,7 +183,6 @@ impl WindowInfo {
 }
 
 pub struct Process {
-    pub created: u64,
     pub exe: String,
     /// Runs at a higher integrity level than this process (elevated), or could
     /// not be inspected at all. Input injected by this process never reaches
@@ -218,7 +214,7 @@ pub fn root_window_at(pos: Pos) -> HWND {
 pub fn inspect_process(pid: u32) -> Process {
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return Process { created: 0, exe: String::new(), protected: true };
+            return Process { exe: String::new(), protected: true };
         };
         let mut buffer = [0u16; 1024];
         let mut len = buffer.len() as u32;
@@ -232,19 +228,9 @@ pub fn inspect_process(pid: u32) -> Process {
         .map(|_| String::from_utf16_lossy(&buffer[..len as usize]))
         .and_then(|path| path.rsplit('\\').next().map(str::to_lowercase))
         .unwrap_or_default();
-        let mut birth = FILETIME::default();
-        let mut exit = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-        let created = if GetProcessTimes(handle, &mut birth, &mut exit, &mut kernel, &mut user).is_ok() {
-            (u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime)
-        } else {
-            0
-        };
-        let protected = exe.is_empty() || created == 0
-            || integrity_level(handle).is_none_or(|level| level >= 0x3000 || level > own_integrity());
+        let protected = integrity_level(handle).is_none_or(|level| level > own_integrity());
         let _ = CloseHandle(handle);
-        Process { created, exe, protected }
+        Process { exe, protected }
     }
 }
 
@@ -281,7 +267,6 @@ pub fn describe_window(hwnd: HWND) -> Option<WindowInfo> {
     Some(WindowInfo {
         hwnd: hwnd.0 as isize,
         pid,
-        created: process.created,
         exe: process.exe,
         class: class_name(hwnd),
         focus: 0,
@@ -290,21 +275,23 @@ pub fn describe_window(hwnd: HWND) -> Option<WindowInfo> {
 }
 
 impl WindowInfo {
-    pub fn still_focused(&self) -> bool {
+    pub fn is_foreground(&self) -> bool {
         let hwnd = self.handle();
-        if unsafe { GetForegroundWindow() } != hwnd || window_pid(hwnd) != self.pid
-            || focused(hwnd) != Some(self.focus)
-        {
+        hwnd == unsafe { GetForegroundWindow() } && window_pid(hwnd) == self.pid
+    }
+
+    pub fn is_password_focused(&self) -> bool {
+        let Some(focus) = focused(self.handle()) else {
             return false;
-        }
-        let process = inspect_process(self.pid);
-        let control = HWND(self.focus as _);
-        if window_pid(control) != self.pid { return false; }
+        };
+        let control = HWND(focus as _);
         let class = class_name(control).to_ascii_lowercase();
-        let password = (class == "edit" || class.starts_with("richedit"))
-            && unsafe { GetWindowLongW(control, GWL_STYLE) } & ES_PASSWORD != 0;
-        !password && !process.protected && process.created == self.created && process.exe == self.exe
-            && unsafe { GetForegroundWindow() } == hwnd && focused(hwnd) == Some(self.focus)
+        (class == "edit" || class.starts_with("richedit"))
+            && unsafe { GetWindowLongW(control, GWL_STYLE) } & ES_PASSWORD != 0
+    }
+
+    pub fn still_focused(&self) -> bool {
+        self.is_foreground() && !self.is_password_focused()
     }
 }
 

@@ -176,7 +176,6 @@ struct ChannelRow<'a> {
     icon: &'a str,
     enabled: bool,
     model_count: usize,
-    has_headers: bool,
     keys: &'a [KeyNote],
     strategy: KeyStrategy,
     vertex: bool,
@@ -224,10 +223,8 @@ pub struct SettingsView {
     show_adapters:bool,
     adapter_search:Entity<InputState>,
     plugin:Option<String>,
-    addresses_confirmed:Option<String>,
     key_read_error:Option<String>,
     remove_all_keys:bool,
-    original_key:Option<String>,
     extra_keys:Vec<(&'static str,&'static str,Entity<InputState>)>,
     target_language:Entity<InputState>,
     style:Entity<InputState>,
@@ -460,7 +457,7 @@ impl SettingsView {
             window_width:line("宽度",window,cx),window_height:line("高度",window,cx),
             start_topmost:false,dismiss_on_blur:false,window_options:false,
             plugins_page:cx.new(|cx|crate::plugins::view::PluginsView::new(theme::palette(dark),cx)),
-            local_only:false,adapter_search,show_adapters:false,adapters:Vec::new(),plugin:None,addresses_confirmed:None,key_read_error:None,remove_all_keys:false,original_key:None,
+            local_only:false,adapter_search,show_adapters:false,adapters:Vec::new(),plugin:None,key_read_error:None,remove_all_keys:false,
             extra_keys:[("blank","空白提问"),("clipboard","使用剪贴板"),("clipboard_ocr","剪贴板 OCR"),("translate","直接翻译"),("explain","直接解释"),("repeat","沿用上次动作"),("recall","召回即时结果")].into_iter()
                 .map(|(k,label)|(k,label,line("留空不启用",window,cx))).collect(),
             target_language:line("自动判断",window,cx),
@@ -677,7 +674,7 @@ impl SettingsView {
                 ChannelRow {
                     id: &$p.id, name: &$p.name, group: &$p.group, base_url: &$p.base_url,
                     icon: &$p.icon, enabled: $p.enabled, model_count: $count,
-                    has_headers: !$p.headers.is_empty(), keys: &$p.keys, strategy: $p.key_strategy, vertex: $vertex,
+                    keys: &$p.keys, strategy: $p.key_strategy, vertex: $vertex,
                 }
             };
         }
@@ -750,7 +747,6 @@ impl SettingsView {
         self.provider_enabled = enabled;
         self.vertex = vertex;
         self.show_adapters=false;
-        self.addresses_confirmed=None;
         self.set_chat_default=false;
         self.replacement=None;
         self.plugin=match self.tab {
@@ -764,7 +760,6 @@ impl SettingsView {
         self.key_read_error=read.as_ref().err().cloned();
         self.remove_all_keys=false;
         let stored=read.ok().flatten().unwrap_or_default();
-        self.original_key=(!stored.is_empty()).then(||myuri_core::plugins::digest(stored.as_bytes()));
         self.stored_keys = if vertex { usize::from(!stored.is_empty()) } else { llm::split_keys(&stored).len() };
         self.key_rows = if vertex {
             Vec::new()
@@ -953,15 +948,7 @@ impl SettingsView {
         let Some(provider) = self.channel_row() else { return };
         let id = provider.id.to_string();
         let new_id = Self::read_input(&self.provider_id, cx);
-        let was_vertex=provider.vertex;
-        let dest=secrets::destination(&self.draft_url(cx),self.vertex);
-        let old=secrets::destination(provider.base_url,was_vertex);
-        if (self.original_key.is_some() || provider.has_headers) && dest!=old && self.addresses_confirmed.as_ref()!=Some(&dest){
-            self.addresses_confirmed=Some(dest);
-            self.status=Some((false,"地址或认证方式改变。核对新接收方，再点保存确认绑定。切换认证类型须填写新凭据。".into()));
-            cx.notify();
-            return;
-        }
+        let was_vertex = provider.vertex;
         let outcome = self.write_provider(&id, &new_id, was_vertex, cx);
         let saved = outcome.is_ok();
         self.finish(outcome, window, cx);
@@ -990,14 +977,6 @@ impl SettingsView {
         let file = self.tab.provider_file();
         let read = |file| fs::read_to_string(self.dir.join(file)).map_err(|error| error.to_string());
         let source = read(file)?;
-        let current=source.trim_start_matches('\u{feff}');
-        let stale=match self.tab {
-            Tab::Chat=>config::parse_providers(current)?!=self.providers,
-            Tab::Images=>config::parse_image_providers(current)?!=self.image_providers,
-            Tab::Speech=>config::parse_speech_providers(current)?!=self.speech_providers,
-            _=>true,
-        };
-        if stale{return Err("其他窗口修改了渠道，请重新打开设置核对后再保存".into())}
         let mut writes = Vec::new();
         let renamed = match (self.tab, renaming) {
             (Tab::Chat, true) => {
@@ -1041,10 +1020,7 @@ impl SettingsView {
 
         let namespace = self.tab.namespace();
         let edit = edit::ProfileEdit::begin(&self.dir)?;
-        let old_value=secrets::try_read_in(namespace,old)?;
-        if old_value.as_ref().map(|k|myuri_core::plugins::digest(k.as_bytes()))!=self.original_key{
-            return Err("凭据已在别处变更，请重新打开渠道后编辑".into());
-        }
+        let old_value = secrets::try_read_in(namespace, old)?;
         let separate=renaming && old.to_lowercase()!=new.to_lowercase();
         if separate && secrets::has_record(namespace,new)? {return Err("目标名称已有凭据，未覆盖".into())}
         let previous=if separate {None}else{old_value.clone()};
@@ -1086,8 +1062,6 @@ impl SettingsView {
         let outcome = match hold {
             Err(_) => Err("长按时长要写一个整数，单位是毫秒".to_string()),
             Ok(hold) => self.rewrite(config::SETTINGS_FILE,|source| {
-                let existing=config::parse_settings(source.trim_start_matches('\u{feff}'))?;
-                if existing!=self.settings{return Err("通用设置在其他窗口发生变化，请重新打开核对".into())}
                 edit::set_setting(&source, "gesture", "hold_ms", Field::Number(hold))
                 .and_then(|source| edit::set_setting(&source, "hotkey", "panel", Field::Text(hotkey)))
                 .and_then(|mut source|{
@@ -1267,22 +1241,10 @@ impl SettingsView {
             let namespace=self.tab.namespace();
             let edit = edit::ProfileEdit::begin(&self.dir)?;
             if !self.channel_users(&id).map_err(|e|e.to_string())?.is_empty(){
-                return Err("确认期间其他配置开始使用此渠道，未删除".into());
-            }
-            let current=secrets::try_read_in(namespace,&id)?;
-            if current.as_ref().map(|v|myuri_core::plugins::digest(v.as_bytes()))!=self.original_key{
-                return Err("确认期间凭据已变化，未删除".into());
+                return Err("其他配置正在使用此渠道，未删除".into());
             }
             let file=self.tab.provider_file();
             let original=fs::read_to_string(self.dir.join(file)).map_err(|e|e.to_string())?;
-            let source=original.trim_start_matches('\u{feff}');
-            let same=match self.tab{
-                Tab::Chat=>config::parse_providers(source)?==self.providers,
-                Tab::Images=>config::parse_image_providers(source)?==self.image_providers,
-                Tab::Speech=>config::parse_speech_providers(source)?==self.speech_providers,
-                _=>false
-            };
-            if !same{return Err("确认期间渠道设置已变化，未删除".into())}
             let next=edit::remove_entry(&original,"provider","id",&id)?;
             Self::check_file(file,&next)?;
             edit.publish(&[edit::Change{name:file,before:Some(original.as_bytes()),after:next.as_bytes()}])?;
@@ -1446,12 +1408,11 @@ impl SettingsView {
         Self::read_input(&self.base_url, cx).trim_end_matches('/').to_string()
     }
 
-    fn check_draft_endpoint(&self,cx:&App)->Result<(),String>{
-        if let Some(reason)=&self.key_read_error {return Err(reason.clone())}
-        let row=self.channel_row().ok_or("未选择渠道")?;
-        if (self.original_key.is_some() || row.has_headers) && (row.base_url.trim_end_matches('/')!=self.draft_url(cx) || row.vertex!=self.vertex){
-            return Err("请先核对并保存新地址和认证方式，再连接服务".into());
+    fn check_draft_endpoint(&self, _cx: &App) -> Result<(), String> {
+        if let Some(reason) = &self.key_read_error {
+            return Err(reason.clone());
         }
+        let _ = self.channel_row().ok_or("未选择渠道")?;
         Ok(())
     }
 

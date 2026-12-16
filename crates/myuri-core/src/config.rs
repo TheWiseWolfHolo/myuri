@@ -199,7 +199,7 @@ style = ""
 [capture]
 # 发出复制指令后，最多等多少毫秒。
 clipboard_wait_ms = 200
-# 保留旧配置值。剪贴板只在主动选择时读取。
+# 没有选中文字时，多少秒内复制的剪贴板内容可以直接拿来用（写 0 关闭）。
 clipboard_recent_secs = 30
 # Ctrl+Insert 没复制到内容时，再试一次 Ctrl+C。终端和编辑器里永远不会发 Ctrl+C。
 ctrl_c_fallback = true

@@ -127,30 +127,26 @@ impl Request {
             return Ok(());
         }
         let dir = config_dir();
-        let mut assistant = self.assistants.get(index).ok_or("此助手不可用")?.clone();
-        // The picker can remain open while settings are edited elsewhere.
-        if config::load_settings(&dir).map_err(|e| e.to_string())? != self.settings
-            || candidates(
-                config::load_assistants(&dir).map_err(|e| e.to_string())?,
-                &self.input.task,
-            ) != self.assistants
-        {
-            return Err("助手或设置已变化，请从原应用重新选择".into());
-        }
+        let chosen = self.assistants.get(index).ok_or("此助手不可用")?;
+        let settings = config::load_settings(&dir).map_err(|e| e.to_string())?;
+        let mut assistant = candidates(
+            config::load_assistants(&dir).map_err(|e| e.to_string())?,
+            &self.input.task,
+        )
+        .into_iter()
+        .find(|item| item.stable_id() == chosen.stable_id())
+        .ok_or("此助手已停用或移除")?;
         assistant.window.close_on_blur = false;
-        assistant.apply_preferences(&self.settings.preferences);
+        assistant.apply_preferences(&settings.preferences);
         let system = config::try_prompt(&dir, &assistant)?;
         crate::secrets::pin_chat(&dir)?;
         let providers = config::load_providers(&dir).map_err(|e| e.to_string())?;
-        if providers != self.providers {
-            return Err("渠道配置已更改，请从原应用重新选择接收方".into());
-        }
-        let route = Route::find(&self.settings, &providers, &assistant);
+        let route = Route::find(&settings, &providers, &assistant);
         let edit_target = (!self.browser && self.input.task == "polish").then(|| EditTarget {
             id: self.input.id.clone(),
             used: Arc::new(AtomicBool::new(false)),
         });
-        let dark = theme::is_dark(self.settings.panel.theme, cx.window_appearance());
+        let dark = theme::is_dark(settings.panel.theme, cx.window_appearance());
         let opening = Opening {
             assistant,
             system,
@@ -174,8 +170,7 @@ impl Request {
             favorites: config::load_favorites(&dir),
             image_favorites: vec![],
             catalog: models::shared(&dir),
-            default_chat: self
-                .settings
+            default_chat: settings
                 .models
                 .get("default")
                 .and_then(|s| config::ModelRef::parse(s)),

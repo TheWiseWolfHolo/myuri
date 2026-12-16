@@ -267,14 +267,10 @@ impl Generated {
     }
 }
 
-fn ensure_live(provider: &ImageProvider, key: &str) -> Result<(), String> {
+fn ensure_live(provider: &ImageProvider, _key: &str) -> Result<(), String> {
     let channels = myuri_core::config::load_image_providers(&crate::config_dir()).map_err(|e| e.to_string())?;
-    if !channels.iter().any(|p| p.enabled && p == provider) {
-        return Err("生图渠道已变更或停用，已停止请求".into());
-    }
-    let stored = secrets::read_in(secrets::NS_IMAGE, &provider.id).ok_or("生图凭据已不可用")?;
-    if !provider.keys_to_try(&stored, 0).contains(&key) {
-        return Err("生图凭据已变更或停用".into());
+    if !channels.iter().any(|p| p.enabled && p.id == provider.id) {
+        return Err("生图渠道已停用或移除".into());
     }
     Ok(())
 }
